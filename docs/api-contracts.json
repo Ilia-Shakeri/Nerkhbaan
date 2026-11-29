@@ -6967,6 +6967,15 @@
           "analysis": {
             "type": "string",
             "title": "Analysis"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "local",
+              "provider"
+            ],
+            "title": "Mode",
+            "default": "provider"
           }
         },
         "type": "object",

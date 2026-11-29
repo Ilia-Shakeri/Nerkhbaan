@@ -26,14 +26,14 @@ async function session(page: Page) {
   return state;
 }
 
-test('collapsed navigation retains all six accessible names', async ({ page }) => {
+test('collapsed navigation retains accessible names for all seven destinations', async ({ page }) => {
   await session(page);
   await page.goto('/');
   const collapse = page.getByRole('button', { name: 'Collapse sidebar', exact: true });
   await collapse.focus();
   await collapse.click();
   await expect(page.getByRole('button', { name: 'Expand sidebar', exact: true })).toBeVisible();
-  for (const label of ['Dashboard', 'Alerts', 'Advanced Report', 'Smart Analysis', 'Smart Assistant', 'Settings']) {
+  for (const label of ['Dashboard', 'Reference rates', 'Alerts', 'Advanced chart', 'Smart Analysis', 'Smart Assistant', 'Settings']) {
     await expect(page.getByRole('link', { name: label, exact: true })).toBeVisible({ timeout: 1500 });
   }
   await page.getByRole('link', { name: 'Alerts', exact: true }).click();
@@ -144,7 +144,13 @@ test('notification list fits the viewport in both directions and at large text s
       await page.evaluate(()=>document.documentElement.style.fontSize='200%');
       await page.getByRole('button',{name:language==='fa'?'اعلان‌ها':'Notifications',exact:true}).click();
       const panel=page.locator('#notifications-panel');await expect(panel.getByText('Price notice 19',{exact:true})).toBeAttached();
-      await expect.poll(async()=>{const r=(await panel.boundingBox())!;return r.x>=8&&r.x+r.width<=width-8&&r.y>=0&&r.y+r.height<=844;}).toBe(true);
+      await expect(async () => {
+        const { x, y, width: panelWidth, height } = (await panel.boundingBox())!;
+        expect(x).toBeGreaterThanOrEqual(8);
+        expect(x + panelWidth).toBeLessThanOrEqual(width - 8);
+        expect(y).toBeGreaterThanOrEqual(0);
+        expect(y + height).toBeLessThanOrEqual(844);
+      }, `${language} at ${width}px: notification list fits the viewport`).toPass({ timeout: 5000 });
       expect(await panel.evaluate(e=>e.scrollHeight>e.clientHeight)).toBe(true);
       expect(await panel.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
       await page.setViewportSize({width,height:600});

@@ -369,7 +369,6 @@ export function DesktopLayout() {
 
       {/* Main Content Area */}
       <div className="relative flex flex-1 flex-col overflow-hidden">
-        <LocalPreviewNotice />
         {/* Topbar */}
         <header
           className={`relative z-10 flex min-h-16 shrink-0 flex-wrap gap-y-2 items-center justify-between border-b border-[#D4AF37]/12 px-4 backdrop-blur-md transition-colors duration-200 sm:px-6 ${
@@ -654,6 +653,7 @@ export function DesktopLayout() {
         {/* Page Content */}
         <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto">
           <div className="flex min-h-full flex-col">
+            <LocalPreviewNotice />
             <div className="mx-auto w-full min-w-0 max-w-[90rem] flex-1 px-4 py-5 sm:px-6 sm:py-6 lg:px-8"><Outlet /></div>
             <LegalLinks variant="footer" />
           </div>
