@@ -218,6 +218,18 @@ class PricingRedisStore:
         except Exception as exc:
             raise PricingRedisUnavailable("Price sequence allocation failed") from exc
 
+    @staticmethod
+    def event_stream_limit() -> int:
+        return max(1_000, settings.pricing_event_stream_maxlen)
+
+    async def trim_canonical_events(self) -> None:
+        # Trim the transient live-event stream before trying writes on a full Redis.
+        # Durable price history and the separate persistence stream are excluded.
+        try:
+            await self.client().xtrim(self.events_stream, maxlen=self.event_stream_limit(), approximate=False)
+        except Exception as exc:
+            raise PricingRedisUnavailable("Price event stream trim failed") from exc
+
     async def publish_canonical(self, quote: CanonicalQuote) -> str:
         payload = quote.to_dict(authenticated=True)
         payload["event_type"] = "canonical_update"
@@ -227,7 +239,7 @@ class PricingRedisStore:
             stream_id = await client.xadd(
                 self.events_stream,
                 {"payload": encoded, "instrument_id": quote.instrument_id},
-                maxlen=max(1_000, settings.pricing_event_stream_maxlen),
+                maxlen=self.event_stream_limit(),
                 approximate=True,
             )
             await client.publish(self.events_channel, encoded)

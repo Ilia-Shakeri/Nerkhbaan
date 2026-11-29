@@ -26,11 +26,16 @@ That makes `used_memory` an operational signal, not a curiosity:
 docker compose exec redis redis-cli info memory | grep -E 'used_memory_human|maxmemory_human'
 ```
 
-Alert at 80% of `REDIS_MAXMEMORY` (default `384mb`). The dominant consumer is
-the short volatility history, bounded by
-`PRICING_SHORT_HISTORY_RETENTION_HOURS` (6) and
-`PRICING_SHORT_HISTORY_MAX_ENTRIES` (240) per instrument. Durable history lives
-in TimescaleDB, so lengthening the Redis window buys nothing and costs memory.
+Alert at 80% of `REDIS_MAXMEMORY` (default `384mb`, `24mb` in the single-instance deployment).
+The short volatility history is bounded by `PRICING_SHORT_HISTORY_RETENTION_HOURS`
+(6) and `PRICING_SHORT_HISTORY_MAX_ENTRIES` (240) per instrument. Durable history
+lives in TimescaleDB.
+
+The transient `pricing:event-stream` also has a limit, `PRICING_EVENT_STREAM_MAXLEN`
+(2,000 by default and 1,000 in the single-instance deployment). The pricing runner
+trims this stream to that limit before its first refresh after start or Redis
+reconnection. It leaves `pricing:persistence-stream`, including pending writes,
+intact. Keep `noeviction` and the container's memory reserve in place.
 
 ## Normal deploy (safe)
 

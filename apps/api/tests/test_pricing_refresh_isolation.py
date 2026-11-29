@@ -10,11 +10,14 @@ from unittest.mock import AsyncMock, patch
 os.environ.setdefault("JWT_SECRET_KEY", "refresh-isolation-test-secret-0123456789")
 
 from app.pricing.service import InstrumentPricingService
+from app.pricing.cache import PricingRedisUnavailable
 
 
 class RefreshIsolationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.service = InstrumentPricingService(store=SimpleNamespace(ping=AsyncMock(return_value=True)))
+        self.service = InstrumentPricingService(store=SimpleNamespace(
+            ping=AsyncMock(return_value=True), trim_canonical_events=AsyncMock(),
+        ))
         self.service.get_canonical = AsyncMock(return_value=None)
         self.service._record_refresh_metrics = lambda *args: None
         self.order = patch("app.pricing.service._REFRESH_ORDER", ("BTC_TOMAN", "XAU_USD_OZ"))
@@ -50,6 +53,17 @@ class RefreshIsolationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls.count("BTC_TOMAN"), 2)
         self.assertEqual(calls.count("XAU_USD_OZ"), 1)
         self.assertEqual(second["XAU_USD_OZ"], "refreshing")
+        self.service.store.trim_canonical_events.assert_awaited_once()
+
+    async def test_trim_failure_does_not_suspend_refresh_and_is_retried(self):
+        trim = self.service.store.trim_canonical_events
+        trim.side_effect = [PricingRedisUnavailable("trim error"), None]
+        self.service.refresh_instrument = AsyncMock(return_value=None)
+        with self.assertLogs("app.pricing.service", level="WARNING"):
+            first = await self.service.refresh_cycle()
+        second = await self.service.refresh_cycle()
+        self.assertEqual(set(first.values()) | set(second.values()), {"unavailable"})
+        self.assertEqual(trim.await_count, 2)
 
     async def test_cached_live_quote_avoids_provider_calls(self):
         current = SimpleNamespace(valid_until=datetime.now(UTC) + timedelta(seconds=60))
@@ -91,6 +105,10 @@ class RefreshIsolationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(result.values()), {"suspended_redis_unavailable"})
         self.assertTrue(finished.is_set())
         self.assertEqual(self.service._refresh_tasks, {})
+        self.service.store.ping.return_value = True
+        self.service.refresh_instrument = AsyncMock(return_value=None)
+        await self.service.refresh_cycle()
+        self.assertEqual(self.service.store.trim_canonical_events.await_count, 2)
 
     async def test_cancelled_cycle_awaits_all_children(self):
         entered = asyncio.Event()

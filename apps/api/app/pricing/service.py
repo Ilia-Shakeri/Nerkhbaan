@@ -98,6 +98,7 @@ class InstrumentPricingService:
         self.telegram_quotes = telegram_quotes
         self.source_policy = source_policy
         self._refresh_tasks: dict[str, asyncio.Task[str]] = {}
+        self._event_stream_trimmed = False
 
     async def initialize(self) -> None:
         await self.persistence.sync_provider_catalog()
@@ -233,7 +234,15 @@ class InstrumentPricingService:
     async def refresh_cycle(self) -> dict[str, str]:
         if not await self.store.ping():
             await self.cancel_refreshes()
+            self._event_stream_trimmed = False
             return {instrument_id: "suspended_redis_unavailable" for instrument_id in INSTRUMENTS}
+        if not self._event_stream_trimmed:
+            try:
+                await self.store.trim_canonical_events()
+            except PricingRedisUnavailable:
+                logger.warning("Price event stream trim failed; will retry on the next refresh")
+            else:
+                self._event_stream_trimmed = True
         # One owned task per instrument. A slow metal source must not hold the
         # next crypto refresh behind its network timeout. Redis still governs
         # cross-replica leases, source sharing, cooldowns and request budgets.

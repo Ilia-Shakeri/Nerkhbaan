@@ -166,7 +166,7 @@ class Settings(BaseSettings):
     pricing_persistence_flush_batch_size: int = 200
     pricing_persistence_flush_interval_seconds: int = 5
     pricing_persistence_stream_maxlen: int = 50_000
-    pricing_event_stream_maxlen: int = 20_000
+    pricing_event_stream_maxlen: int = 2_000
     # Redis keeps only a short volatility window; TimescaleDB owns real history.
     pricing_short_history_retention_hours: int = 6
     pricing_short_history_max_entries: int = 240
