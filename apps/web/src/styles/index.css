@@ -216,6 +216,61 @@
 :root { color-scheme: light; --control-bg: #fffaf0; --control-ink: #4f3a0e; --control-line: #b9984b66; --control-selected: #d4af3726; }
 :root.dark { color-scheme: dark; --control-bg: #15120d; --control-ink: #eee2bf; --control-line: #d4af374d; --control-selected: #d4af3729; }
 .brand-logo, .auth-brand-logo { background: transparent !important; border: 0; box-shadow: none; }
+
+.splash-content {
+  animation: splash-enter 260ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+.splash-trace {
+  transform-origin: left;
+  animation: splash-trace 280ms 70ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+[dir="rtl"] .splash-trace {
+  transform-origin: right;
+}
+
+@keyframes splash-enter {
+  from { opacity: 0; transform: translateY(8px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes splash-trace {
+  from { opacity: 0; transform: scaleX(0.2); }
+  to { opacity: 1; transform: scaleX(1); }
+}
+
+.sidebar-utility {
+  position: relative;
+  isolation: isolate;
+  color: #775613;
+  transition: transform 120ms ease;
+}
+
+.dark .sidebar-utility { color: #e2c05a; }
+
+.sidebar-utility::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: rgb(212 175 55 / 16%);
+  box-shadow: inset 0 0 0 1px rgb(212 175 55 / 38%), 0 0 10px rgb(212 175 55 / 20%);
+  opacity: 0;
+  transition: opacity 150ms ease;
+  content: "";
+}
+
+.sidebar-utility:focus-visible::before { opacity: 1; }
+
+@media (hover: hover) and (pointer: fine) {
+  .sidebar-utility:hover::before { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splash-content, .splash-trace { animation: none; }
+  .sidebar-utility, .sidebar-utility::before { transition: none; }
+}
 .asset-icon { object-fit: contain; flex-shrink: 0; }
 
 /* Consistent native controls, with themed pickers where supported. */

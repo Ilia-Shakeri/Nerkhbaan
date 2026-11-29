@@ -70,7 +70,7 @@ async function fixture(page: Page, language: 'fa' | 'en' = 'en') {
 for (const language of ['en', 'fa'] as const) {
   test(`Iranian references keep their method, delayed clock and published daily gaps (${language})`, async ({ page }, testInfo) => {
     const state = await fixture(page, language);
-    await page.goto('/');
+    await page.goto('/reference-rates');
     const panel = page.locator('[data-reference-panel]');
     await panel.scrollIntoViewIfNeeded();
     const gold = panel.locator('[data-reference-card="gold24"]');
@@ -105,7 +105,7 @@ for (const language of ['en', 'fa'] as const) {
 
 test('changed permissions remove reference values and reject an old in-flight HTTP result', async ({ page }) => {
   const state = await fixture(page);
-  await page.goto('/');
+  await page.goto('/reference-rates');
   const panel = page.locator('[data-reference-panel]');
   await panel.scrollIntoViewIfNeeded();
   await expect(panel.locator('[data-reference-card="usdt"] [data-reference-price]')).toContainText('0.9987');
@@ -133,7 +133,7 @@ test('changed permissions remove reference values and reject an old in-flight HT
 
 test('a new rights revision reloads references without keeping the previous polling delay', async ({ page }) => {
   const state = await fixture(page);
-  await page.goto('/');
+  await page.goto('/reference-rates');
   const panel = page.locator('[data-reference-panel]');
   await panel.scrollIntoViewIfNeeded();
   await expect(panel.locator('[data-reference-card]')).toHaveCount(3);
@@ -144,30 +144,26 @@ test('a new rights revision reloads references without keeping the previous poll
   await expect(panel.locator('[data-reference-card]')).toHaveCount(3);
 });
 
-test('reference polling pauses out of view and never overlaps a slow response', async ({ page }) => {
+test('reference polling never overlaps a slow response and stops after leaving the page', async ({ page }) => {
   await page.clock.install();
   const state = await fixture(page);
-  await page.goto('/');
+  await page.goto('/reference-rates');
   const panel = page.locator('[data-reference-panel]');
-  await panel.scrollIntoViewIfNeeded();
   await expect(panel.locator('[data-reference-card]')).toHaveCount(3);
   expect(state.requests).toEqual(['30d']);
-  await page.getByRole('main').evaluate(element => element.scrollTo(0, 0));
-  await expect.poll(() => panel.evaluate(element => element.getBoundingClientRect().top >= innerHeight)).toBe(true);
-  await page.clock.fastForward(120000);
-  expect(state.requests).toEqual(['30d']);
   let release!: () => void;
-  state.gateRange = '30d'; state.gate = new Promise(resolve => { release = resolve; });
-  await panel.scrollIntoViewIfNeeded();
+  state.gateRange = '30d';
+  state.gate = new Promise(resolve => { release = resolve; });
+  await page.clock.fastForward(120000);
   await expect.poll(() => state.requests.length).toBe(2);
   await page.clock.fastForward(180000);
   expect(state.requests).toEqual(['30d', '30d']);
-  const aborted = page.waitForEvent('requestfailed', request => new URL(request.url()).pathname === '/api/prices/references');
-  await page.getByRole('main').evaluate(element => element.scrollTo(0, 0));
-  await aborted;
-  await page.goto('/alerts');
+  await page.getByRole('link', { name: 'Alerts', exact: true }).click();
+  await expect(page).toHaveURL(/\/alerts$/);
+  await expect(panel).toHaveCount(0);
   release();
   await expect.poll(() => state.lateDone).toBe(true);
+  await page.clock.fastForward(180000);
   expect(state.requests).toEqual(['30d', '30d']);
 });
 
@@ -175,7 +171,7 @@ test('a current reference and its numeric inputs disappear after the maximum age
   await page.clock.install();
   const state = await fixture(page);
   state.ageSeconds = 86399;
-  await page.goto('/');
+  await page.goto('/reference-rates');
   const panel = page.locator('[data-reference-panel]');
   await panel.scrollIntoViewIfNeeded();
   await expect(panel.locator('[data-reference-card="usdt"] [data-reference-price]')).toContainText('0.9987');
@@ -190,7 +186,7 @@ test('a current reference and its numeric inputs disappear after the maximum age
 test('unavailable references display a dash and logout rejects their late replies', async ({ page }) => {
   const state = await fixture(page);
   state.available = false;
-  await page.goto('/');
+  await page.goto('/reference-rates');
   const panel = page.locator('[data-reference-panel]');
   await panel.scrollIntoViewIfNeeded();
   await expect(panel.locator('[data-reference-price]').first()).toContainText('—');

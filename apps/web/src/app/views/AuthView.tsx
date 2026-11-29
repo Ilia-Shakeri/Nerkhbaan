@@ -1,3 +1,4 @@
+import { PageTitle } from '../components/PageTitle';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { User, Mail, Lock, CheckCircle2, XCircle, Sun, Moon, Languages } from 'lucide-react';
@@ -191,12 +192,12 @@ export function AuthView() {
                   className={`auth-brand-logo object-contain drop-shadow-2xl transition-all duration-300 ${isLogin ? 'h-28 w-28' : 'h-16 w-16'}`}
                 />
               </div>
-              <h1
+              <PageTitle icon={Lock}
                 className={`auth-brand-title relative z-0 px-1 pt-0 transition-all duration-300 ${isLogin ? '-mt-3 pb-3' : '-mt-1 pb-1'} ${isRtl ? 'text-5xl font-normal leading-[1.8]' : 'text-4xl font-black tracking-tight'} ${isDark ? 'bg-gradient-to-r from-[#D4AF37] via-[#F3E2AB] to-[#D4AF37] bg-clip-text text-transparent' : 'bg-gradient-to-r from-[#3B2E13] via-[#8A6A23] to-[#3B2E13] bg-clip-text text-transparent'}`}
                 style={isRtl ? { fontFamily: 'Noto_Nastaliq_Urdu, Noto Nastaliq Urdu, serif' } : undefined}
               >
                 {t.brandName[language]}
-              </h1>
+              </PageTitle>
             </div>
 
             {/* Dynamically adjust vertical gap spacing for inputs */}

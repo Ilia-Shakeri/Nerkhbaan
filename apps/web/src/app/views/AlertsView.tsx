@@ -1,3 +1,5 @@
+import { AssetIcon } from '../components/AssetIcon';
+import { PageTitle } from '../components/PageTitle';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
@@ -281,10 +283,10 @@ export function AlertsView() {
     : 'border-black/5 bg-white/70';
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      <h1 className={`text-3xl font-bold tracking-tight ${isDark ? 'text-white' : 'text-[#3B2E13]'}`}>
+    <div className="space-y-6">
+      <PageTitle icon={BellRing} iconClassName="text-amber-700 dark:text-amber-300" className={`text-3xl font-bold tracking-tight ${isDark ? 'text-white' : 'text-[#3B2E13]'}`}>
         {language === 'fa' ? 'هشدارها' : 'Alerts'}
-      </h1>
+      </PageTitle>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative w-full sm:max-w-xs">
           <Search className={`absolute start-3 top-1/2 -translate-y-1/2 ${isDark ? 'text-[#9C8A5D]' : 'text-[#765C1F]'}`} size={16} />
@@ -431,17 +433,20 @@ export function AlertsView() {
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label htmlFor="alert-asset" className={`text-sm font-semibold ${isDark ? 'text-[#E2D3AA]' : 'text-[#6E5317]'}`}>{t.asset[language]}</label>
-              <select
-                id="alert-asset"
-                disabled={isSaving}
-                value={formAsset}
-                onChange={(e) => setFormAsset(e.target.value)}
-                className={`w-full rounded-xl border px-3 py-2.5 text-sm font-medium ${isDark ? 'border-white/10 bg-[#111111] text-[#E2D3AA]' : 'border-black/10 bg-white text-[#3B2E13]'}`}
-              >
-                {Object.entries(ASSET_LABELS).map(([id, label]) => (
-                  <option key={id} value={id}>{label[language]}</option>
-                ))}
-              </select>
+              <div className="flex items-center gap-2">
+                <AssetIcon id={formAsset} className="size-8 shrink-0" />
+                <select
+                  id="alert-asset"
+                  disabled={isSaving}
+                  value={formAsset}
+                  onChange={(e) => setFormAsset(e.target.value)}
+                  className={`w-full min-w-0 rounded-xl border px-3 py-2.5 text-sm font-medium ${isDark ? 'border-white/10 bg-[#111111] text-[#E2D3AA]' : 'border-black/10 bg-white text-[#3B2E13]'}`}
+                >
+                  {Object.entries(ASSET_LABELS).map(([id, label]) => (
+                    <option key={id} value={id}>{label[language]}</option>
+                  ))}
+                </select>
+              </div>
             </div>
             <div className="space-y-1.5">
               <label htmlFor="alert-condition" className={`text-sm font-semibold ${isDark ? 'text-[#E2D3AA]' : 'text-[#6E5317]'}`}>{t.condition[language]}</label>

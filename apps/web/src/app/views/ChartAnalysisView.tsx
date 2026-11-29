@@ -1,4 +1,5 @@
 import { AssetIcon } from '../components/AssetIcon';
+import { PageTitle } from '../components/PageTitle';
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Sparkles, Loader2, RefreshCw, AlertCircle } from 'lucide-react';
@@ -7,7 +8,7 @@ import { Button } from '@nerkhbaan/ui/app/components/ui/button';
 import { useAppContext } from '../context/AppContext';
 import { api, getPrices, type PriceAsset } from '../services/api';
 import { currentRightsEpoch, PRICING_RIGHTS_EVENT } from '../services/price-stream';
-import { toast } from 'sonner';
+import { subscribePricesConnection } from '../services/prices-connection';
 
 export function ChartAnalysisView() {
   const { language, theme } = useAppContext();
@@ -19,6 +20,8 @@ export function ChartAnalysisView() {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [selectedAsset, setSelectedAsset] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState('');
+  const [analysisMode, setAnalysisMode] = useState<'local' | 'provider'>();
+  const [analysisError, setAnalysisError] = useState('');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const analysisGeneration = useRef(0);
   const analysisRequest = useRef<AbortController | null>(null);
@@ -27,11 +30,17 @@ export function ChartAnalysisView() {
     const changed = () => {
       analysisGeneration.current += 1;
       analysisRequest.current?.abort();
-      setAnalysis(''); setSelectedAsset(null); setIsAnalyzing(false); setAssets([]);
+      setAnalysis('');
+      setAnalysisError('');
+      setSelectedAsset(null);
+      setIsAnalyzing(false);
+      setAssets([]);
       setLoadAttempt(value => value + 1);
     };
     window.addEventListener(PRICING_RIGHTS_EVENT, changed);
+    const unsubscribe = subscribePricesConnection({});
     return () => {
+      unsubscribe();
       window.removeEventListener(PRICING_RIGHTS_EVENT, changed);
       analysisGeneration.current += 1;
       analysisRequest.current?.abort();
@@ -44,7 +53,6 @@ export function ChartAnalysisView() {
       fa: 'یک دارایی را برای دریافت تحلیل بازار انتخاب کنید',
       en: 'Pick an asset to get a market read'
     },
-    analyze: { fa: 'تحلیل کن', en: 'Analyze' },
     again: { fa: 'تحلیل دوباره', en: 'Re-analyze' },
     pickAsset: { fa: 'ابتدا یک دارایی انتخاب کنید', en: 'Select an asset first' },
     thinking: { fa: 'در حال بررسی بازار...', en: 'Reading the market...' },
@@ -56,36 +64,25 @@ export function ChartAnalysisView() {
 
   useEffect(() => {
     let cancelled = false;
-    let pending = false;
     const controller = new AbortController();
     setIsLoadingAssets(true);
     setAssetsLoadFailed(false);
-    const load = () => {
-      if (pending || cancelled) return;
-      pending = true;
-      getPrices(controller.signal)
+    getPrices(controller.signal)
       .then((data) => {
         if (!cancelled) setAssets(data?.assets ?? []);
       })
       .catch(() => {
         if (!cancelled) {
           setAssetsLoadFailed(true);
-          toast.error(t.loadFail[language]);
         }
       })
       .finally(() => {
-        pending = false;
         if (!cancelled) setIsLoadingAssets(false);
       });
-    };
-    load();
-    const timer = setInterval(load, 15_000);
     return () => {
       cancelled = true;
       controller.abort();
-      clearInterval(timer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadAttempt]);
 
   const handleAnalyze = async (asset: string) => {
@@ -98,12 +95,20 @@ export function ChartAnalysisView() {
     setSelectedAsset(asset);
     setIsAnalyzing(true);
     setAnalysis('');
+    setAnalysisError('');
     try {
       const result = await api.insights.analyze(asset, language, controller.signal);
-      if (current()) setAnalysis(result.analysis);
+      if (current()) {
+        setAnalysis(result.analysis);
+        setAnalysisMode(result.mode);
+      }
     } catch (error) {
-      const message = error instanceof Error ? error.message : t.analyzeFail[language];
-      if (current()) toast.error(message);
+      if (current()) {
+        const message = error instanceof Error ? error.message : '';
+        setAnalysisError(message === 'Verified market data is not available for analysis'
+          ? (language === 'fa' ? 'برای این دارایی دادهٔ معتبر کافی در دسترس نیست.' : 'There is insufficient verified data for this asset.')
+          : t.analyzeFail[language]);
+      }
     } finally {
       if (current()) setIsAnalyzing(false);
     }
@@ -111,18 +116,11 @@ export function ChartAnalysisView() {
 
   return (
     <div className="h-full flex flex-col space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className={`text-3xl font-bold ${isDark ? 'text-white' : 'text-[#3B2E13]'}`}>
-            {t.title[language]}
-          </h1>
-          <p className={`mt-1 text-sm ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>
-            {t.subtitle[language]}
-          </p>
-        </div>
-        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#D4AF37] text-black">
-          <Sparkles size={22} />
-        </div>
+      <div>
+        <PageTitle icon={Sparkles} iconClassName="text-violet-700 dark:text-violet-300">{t.title[language]}</PageTitle>
+        <p className={`mt-1 text-sm ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>
+          {t.subtitle[language]}
+        </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 flex-1 min-h-0">
@@ -184,9 +182,17 @@ export function ChartAnalysisView() {
               <Loader2 size={32} className={`animate-spin ${isDark ? 'text-[#D4AF37]' : 'text-[#9D7A20]'}`} />
               <p className={`text-sm ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>{t.thinking[language]}</p>
             </div>
+          ) : analysisError ? (
+            <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+              <p className="text-sm">{analysisError}</p>
+              {selectedAsset && <Button variant="outline" onClick={() => handleAnalyze(selectedAsset)}>{t.retry[language]}</Button>}
+            </div>
           ) : analysis ? (
             <>
               <div className="flex-1 overflow-y-auto">
+                {analysisMode === 'local' && <p className="mb-3 text-xs text-muted-foreground">
+                  {language === 'fa' ? 'خلاصهٔ محاسباتی از دادهٔ نرخ‌بان' : 'Summary calculated from Nerkhbaan data'}
+                </p>}
                 <p className={`whitespace-pre-wrap leading-8 text-sm ${isDark ? 'text-[#E2D3AA]' : 'text-[#4A3913]'}`}>
                   {analysis}
                 </p>

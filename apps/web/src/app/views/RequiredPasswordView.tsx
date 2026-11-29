@@ -1,3 +1,4 @@
+import { PageTitle } from '../components/PageTitle';
 import { PageBackButton } from '../components/PageBackButton';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -46,9 +47,8 @@ export function RequiredPasswordView() {
       <Card className="w-full max-w-md space-y-5 border-[#D4AF37]/30 p-6">
         <PageBackButton />
         <div className="flex items-center gap-3">
-          <Lock className="text-[#D4AF37]" />
           <div>
-            <h1 className="text-xl font-bold text-white">{language === 'fa' ? 'تغییر رمز الزامی' : 'Password change required'}</h1>
+            <PageTitle icon={Lock} className="text-xl font-bold text-white">{language === 'fa' ? 'تغییر رمز الزامی' : 'Password change required'}</PageTitle>
             <p className="mt-1 text-sm text-slate-400">{language === 'fa' ? 'پیش از ادامه، رمز موقت را عوض کنید.' : 'Change the temporary password before continuing.'}</p>
           </div>
         </div>

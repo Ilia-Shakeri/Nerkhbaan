@@ -30,16 +30,19 @@ function AuthEventsBridge() {
 function AppContent() {
   const [showSplash, setShowSplash] = useState(() => {
     const prefersLessMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    return !prefersLessMotion && !sessionStorage.getItem('splash-shown');
+    if (prefersLessMotion) return false;
+    try { return !sessionStorage.getItem('splash-shown'); }
+    catch { return true; }
   });
   const { language, theme } = useAppContext();
   const { pathname } = useLocation();
   useEffect(() => {
     const titles: Record<string, [string, string]> = {
       '/': ['داشبورد قیمت‌ها', 'Price dashboard'], '/auth': ['ورود', 'Sign in'],
+      '/reference-rates': ['نرخ‌های مرجع', 'Reference rates'],
       '/forgot-password': ['بازیابی رمز', 'Password recovery'], '/alerts': ['هشدارها', 'Alerts'],
       '/settings': ['تنظیمات', 'Settings'], '/support': ['پشتیبانی', 'Support'],
-      '/contact': ['تماس', 'Contact'], '/advanced-report': ['گزارش پیشرفته', 'Advanced report'],
+      '/contact': ['تماس', 'Contact'], '/advanced-report': ['نمودار پیشرفته', 'Advanced chart'],
       '/analysis': ['تحلیل هوشمند', 'Smart Analysis'], '/assistant': ['دستیار هوشمند', 'Smart Assistant'],
       '/privacy': ['حریم خصوصی', 'Privacy'], '/terms': ['شرایط استفاده', 'Terms'],
       '/cookies': ['کوکی‌ها', 'Cookies'], '/refunds': ['لغو و بازپرداخت', 'Refunds'],
@@ -53,7 +56,8 @@ function AppContent() {
   const stabilityTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleSplashComplete = useCallback(() => {
-    sessionStorage.setItem('splash-shown', 'true');
+    try { sessionStorage.setItem('splash-shown', 'true'); }
+    catch { /* Session storage may be disabled by the browser. */ }
     setShowSplash(false);
   }, []);
 
@@ -71,6 +75,7 @@ function AppContent() {
       }, 1500);
     };
     const handleOffline = () => {
+      if (stabilityTimer.current) clearTimeout(stabilityTimer.current);
       setShowOfflineBanner(true);
     };
     window.addEventListener('online', handleOnline);

@@ -5,6 +5,7 @@ import { Card } from '@nerkhbaan/ui/app/components/ui/card';
 import { Button } from '@nerkhbaan/ui/app/components/ui/button';
 import { Input } from '@nerkhbaan/ui/app/components/ui/input';
 import { useAppContext } from '../context/AppContext';
+import { PageTitle } from '../components/PageTitle';
 import { api, type ChatMessage, type ChatSessionSummary } from '../services/api';
 import { toast } from 'sonner';
 import { Link } from 'react-router-dom';
@@ -29,6 +30,7 @@ export function AssistantView() {
   const [reloadMessages, setReloadMessages] = useState(0);
   const [renamingId, setRenamingId] = useState<number | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [showSessions, setShowSessions] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const t = {
@@ -159,20 +161,22 @@ export function AssistantView() {
 
   return (
     <div className="flex h-full flex-col gap-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className={`text-3xl font-bold ${isDark ? 'text-white' : 'text-[#3B2E13]'}`}>{t.title[language]}</h1>
-          <p className={`mt-1 text-xs ${isDark ? 'text-[#8C7A52]' : 'text-[#8A6A25]'}`}>{t.ttl[language]}</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <PageTitle icon={Bot} iconClassName="text-sky-700 dark:text-sky-300">{t.title[language]}</PageTitle>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="ghost" className="lg:hidden" aria-controls="assistant-sessions" aria-expanded={showSessions} onClick={() => setShowSessions(value => !value)}>
+            {language === 'fa' ? 'گفتگوها' : 'Chats'}
+          </Button>
+          <Button disabled={isLoading || isSending} onClick={() => { startNewChat(); setShowSessions(false); }} className="gap-2 rounded-xl bg-[#D4AF37] text-black hover:bg-[#E8C45A]">
+            <MessageSquarePlus size={17} aria-hidden="true" />
+            {t.newChat[language]}
+          </Button>
         </div>
-        <Button disabled={isLoading || isSending} onClick={startNewChat} className="gap-2 rounded-xl bg-[#D4AF37] text-black hover:bg-[#E8C45A]">
-          <MessageSquarePlus size={18} />
-          {t.newChat[language]}
-        </Button>
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[280px_1fr]">
-        <Card className={`min-h-[180px] overflow-hidden rounded-2xl ${isDark ? 'border-white/5 bg-[#0E0E0E]/60' : 'border-black/5 bg-white/70'}`}>
-          <div className="h-full overflow-y-auto p-3">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(14rem,17rem)_minmax(0,1fr)]">
+        <Card id="assistant-sessions" className={`${showSessions ? '' : 'hidden'} min-w-0 overflow-hidden rounded-2xl lg:block ${isDark ? 'border-white/5 bg-[#0E0E0E]/60' : 'border-black/5 bg-white/70'}`}>
+          <div className="max-h-[clamp(12rem,46dvh,28rem)] overflow-y-auto p-3">
             {isLoading ? (
               <div className="flex h-full items-center justify-center">
                 <Loader2 className="animate-spin text-[#D4AF37]" size={22} />
@@ -207,11 +211,15 @@ export function AssistantView() {
                       </form>
                     ) : (
                       <>
-                        <button type="button" disabled={isSending} onClick={() => setActiveSessionId(session.id)} aria-current={activeSessionId === session.id ? 'true' : undefined} className="min-h-11 min-w-0 flex-1 rounded-lg px-2 text-start">
+                        <button type="button" disabled={isSending} onClick={() => { setActiveSessionId(session.id); setShowSessions(false); }} aria-current={activeSessionId === session.id ? 'true' : undefined} className="min-h-11 min-w-0 flex-1 rounded-lg px-2 text-start">
                           <span className={`block truncate text-sm font-semibold ${isDark ? 'text-[#E2D3AA]' : 'text-[#3B2E13]'}`}>{session.title}</span>
                         </button>
-                        <button type="button" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[#D4AF37] transition-colors hover:bg-[#D4AF37]/10 active:scale-95" onClick={() => { setRenamingId(session.id); setRenameDraft(session.title); }} aria-label={`${t.rename[language]}: ${session.title}`}><Pencil size={16} /></button>
-                        <button type="button" disabled={isSending} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-red-400 transition-colors hover:bg-red-500/10 active:scale-95" onClick={() => void deleteSession(session.id)} aria-label={`${t.delete[language]}: ${session.title}`}><Trash2 size={16} /></button>
+                        {activeSessionId === session.id && (
+                          <>
+                            <button type="button" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[#D4AF37] transition-colors hover:bg-[#D4AF37]/10 active:scale-95" onClick={() => { setRenamingId(session.id); setRenameDraft(session.title); }} aria-label={`${t.rename[language]}: ${session.title}`}><Pencil size={16} /></button>
+                            <button type="button" disabled={isSending} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-red-400 transition-colors hover:bg-red-500/10 active:scale-95" onClick={() => void deleteSession(session.id)} aria-label={`${t.delete[language]}: ${session.title}`}><Trash2 size={16} /></button>
+                          </>
+                        )}
                       </>
                     )}
                   </div>
@@ -219,14 +227,14 @@ export function AssistantView() {
               </div>
             )}
           </div>
+          <p className="px-3 pb-3 text-xs leading-5 text-muted-foreground">{t.ttl[language]}</p>
         </Card>
 
-        <Card className={`flex min-h-0 flex-col rounded-2xl ${isDark ? 'border-white/5 bg-[#0E0E0E]/60' : 'border-black/5 bg-white/70'}`}>
+        <Card className={`flex h-[clamp(26rem,65dvh,46rem)] min-w-0 flex-col rounded-2xl ${isDark ? 'border-white/5 bg-[#0E0E0E]/60' : 'border-black/5 bg-white/70'}`}>
           <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto p-4" role="log" aria-live="polite" aria-relevant="additions">
             {messages.length === 0 ? (
               <div className="flex h-full items-center justify-center">
                 <div className="text-center">
-                  <Bot size={48} className={`mx-auto mb-4 ${isDark ? 'text-gray-600' : 'text-gray-400'}`} />
                   <p className={`text-sm ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>{t.empty[language]}</p>
                 </div>
               </div>
@@ -234,7 +242,7 @@ export function AssistantView() {
               <div className="space-y-4">
                 {messages.map((msg, index) => (
                   <motion.div key={`${msg.role}-${index}`} initial={{ opacity: 0, y: shouldReduceMotion ? 0 : 8 }} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', bounce: 0, duration: 0.28 }} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                    <div className={`max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-7 whitespace-pre-wrap ${msg.role === 'user' ? 'bg-[#D4AF37] text-black' : isDark ? 'bg-[#1A1A1A] text-white' : 'bg-gray-100 text-[#3B2E13]'}`}>
+                    <div className={`max-w-[88%] rounded-xl px-4 py-3 text-sm leading-7 whitespace-pre-wrap [overflow-wrap:anywhere] sm:max-w-[78%] ${msg.role === 'user' ? 'bg-[#D4AF37]/20' : isDark ? 'bg-white/5' : 'bg-black/5'}`}>
                       {msg.content}
                     </div>
                   </motion.div>
@@ -251,7 +259,10 @@ export function AssistantView() {
           </div>
 
           <div className={`border-t p-4 ${isDark ? 'border-white/10' : 'border-black/10'}`}>
-            <label className={`mb-3 flex min-h-11 items-start gap-3 text-sm leading-6 ${isDark ? 'text-[#E8D9AE]' : 'text-[#3B2E13]'}`}><input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={processingConsent} onChange={(e) => setProcessingConsent(e.target.checked)} />{language === 'fa' ? 'با ذخیره گفتگو و ارسال متن و تاریخچه به سرویس پردازش بیرونی برای پاسخ موافقم. داده شخصی یا محرمانه نمی‌فرستم. با برداشتن تیک، ارسال بعدی متوقف می‌شود.' : 'I agree to chat storage and sending text and history to external processing services for replies. I will not send personal or confidential data. Uncheck to stop further sends.'}</label>
+            <label className={`mb-2 flex min-h-11 items-start gap-2 text-xs leading-6 ${isDark ? 'text-[#E8D9AE]' : 'text-[#3B2E13]'}`}>
+              <input type="checkbox" className="mt-1 size-4 shrink-0" checked={processingConsent} onChange={(e) => setProcessingConsent(e.target.checked)} />
+              {language === 'fa' ? 'با ذخیرهٔ گفتگو و ارسال متن و تاریخچه به سرویس بیرونی برای پاسخ موافقم. دادهٔ شخصی یا محرمانه وارد نکنید.' : 'I agree to chat storage and sharing text and history with an external service for replies. Keep personal and confidential data out of chats.'}
+            </label>
             {messageLoadError && <Button variant="outline" onClick={() => setReloadMessages(value => value + 1)}>{language === 'fa' ? 'بارگذاری دوباره گفتگو' : 'Reload chat'}</Button>}
             <p className="mb-3 text-sm"><Link className="underline" to="/privacy" target="_blank" rel="noopener">{language === 'fa' ? 'حریم خصوصی (برگه جدید)' : 'Privacy (new tab)'}</Link></p>
             <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void handleSend(); }}>
@@ -260,12 +271,6 @@ export function AssistantView() {
                 maxLength={4000}
                 value={draft}
                 onChange={(event: React.ChangeEvent<HTMLInputElement>) => setDraft(event.target.value)}
-                onKeyDown={(event: React.KeyboardEvent<HTMLInputElement>) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    handleSend();
-                  }
-                }}
                 placeholder={t.placeholder[language]}
                 className={`flex-1 ${isDark ? 'border-[#D4AF37]/20 bg-[#141414]' : 'border-[#D4AF37]/30 bg-white'}`}
               />

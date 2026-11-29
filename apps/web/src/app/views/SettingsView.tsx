@@ -1,7 +1,8 @@
+import { PageTitle } from '../components/PageTitle';
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { Activity, Bell, CheckCircle2, Languages, LifeBuoy, Mail, Moon, Repeat, Send, ShieldCheck, Smartphone, Sun, VolumeX } from 'lucide-react';
+import { Activity, Bell, CheckCircle2, Languages, LifeBuoy, Mail, Moon, Repeat, Send, Settings, ShieldCheck, Smartphone, Sun, VolumeX } from 'lucide-react';
 import { Card } from '@nerkhbaan/ui/app/components/ui/card';
 import { Switch } from '@nerkhbaan/ui/app/components/ui/switch';
 import { Input } from '@nerkhbaan/ui/app/components/ui/input';
@@ -302,8 +303,8 @@ export function SettingsView() {
   );
 
   return (
-    <div className="mx-auto max-w-4xl space-y-8 pb-10">
-      <h1 className={`text-3xl font-bold tracking-tight ${isDark ? 'text-white' : 'text-[#3B2E13]'}`}>{t.title[language]}</h1>
+    <div className="space-y-8 pb-10">
+      <PageTitle icon={Settings} iconClassName="text-slate-600 dark:text-slate-300" className={`text-3xl font-bold tracking-tight ${isDark ? 'text-white' : 'text-[#3B2E13]'}`}>{t.title[language]}</PageTitle>
       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', bounce: 0, duration: 0.28 }}>
         <h2 className={headingCls}><Activity className="text-[#D4AF37]" size={22} />{t.general[language]}</h2>
         <Card className={cardCls}>

@@ -1,4 +1,3 @@
-import { PageBackButton } from '../components/PageBackButton';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, Navigate, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
@@ -23,7 +22,7 @@ import {
   MessageCircle,
   Sparkles,
   Bot,
-  AlertTriangle
+  Landmark
 } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
 import { UserInfoModal } from '../components/UserInfoModal';
@@ -38,8 +37,9 @@ import { logoutIsPending } from '../services/logout-state';
 
 const NAV_ITEMS = [
   { path: '/', label: { fa: 'داشبورد', en: 'Dashboard' }, icon: LayoutDashboard },
+  { path: '/reference-rates', label: { fa: 'نرخ‌های مرجع', en: 'Reference rates' }, icon: Landmark },
   { path: '/alerts', label: { fa: 'هشدارها', en: 'Alerts' }, icon: BellRing },
-  { path: '/advanced-report', label: { fa: 'گزارش پیشرفته', en: 'Advanced Report' }, icon: BarChart3 },
+  { path: '/advanced-report', label: { fa: 'نمودار پیشرفته', en: 'Advanced chart' }, icon: BarChart3 },
   { path: '/analysis', label: { fa: 'تحلیل هوشمند', en: 'Smart Analysis' }, icon: Sparkles },
   { path: '/assistant', label: { fa: 'دستیار هوشمند', en: 'Smart Assistant' }, icon: Bot },
   { path: '/settings', label: { fa: 'تنظیمات', en: 'Settings' }, icon: Settings },
@@ -80,7 +80,6 @@ export function DesktopLayout() {
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isUserInfoOpen, setIsUserInfoOpen] = useState(false);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
-  const [apiAlert, setApiAlert] = useState<{ id: number; key: string } | null>(null);
   const [hasDegradedSources, setHasDegradedSources] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
@@ -95,32 +94,6 @@ export function DesktopLayout() {
     window.addEventListener(DESKTOP_OPEN_INBOX, openInbox);
     return () => window.removeEventListener(DESKTOP_OPEN_INBOX, openInbox);
   }, [isAuthenticated]);
-
-  useEffect(() => {
-    const showApiError = (event: Event) => {
-      const detail = (event as CustomEvent<{ key: string; message: string }>).detail;
-      setApiAlert({
-        id: Date.now(),
-        key: detail?.key || 'unknown',
-      });
-    };
-    const clearApiError = (event: Event) => {
-      const key = (event as CustomEvent<{ key: string }>).detail?.key || 'unknown';
-      setApiAlert((current) => current?.key === key ? null : current);
-    };
-    window.addEventListener('api-error', showApiError);
-    window.addEventListener('api-error-clear', clearApiError);
-    return () => {
-      window.removeEventListener('api-error', showApiError);
-      window.removeEventListener('api-error-clear', clearApiError);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!apiAlert) return;
-    const timer = window.setTimeout(() => setApiAlert(null), 5_000);
-    return () => window.clearTimeout(timer);
-  }, [apiAlert]);
 
   useEffect(() => {
     const updatePricingHealth = (event: Event) => {
@@ -214,7 +187,7 @@ export function DesktopLayout() {
     return <Navigate to="/auth" replace />;
   }
 
-  const SidebarContent = ({
+  const renderSidebar = ({
     collapsed = false,
     canCollapse = false,
   }: {
@@ -265,7 +238,7 @@ export function DesktopLayout() {
         )}
       </div>
 
-      <nav className="flex-1 space-y-2 p-4 overflow-y-auto">
+      <nav className={`min-h-0 flex-1 space-y-2 overflow-y-auto ${collapsed ? "p-2" : "p-4"}`}>
         {NAV_ITEMS.map((item) => (
           <NavLink
             key={item.path}
@@ -274,13 +247,13 @@ export function DesktopLayout() {
             title={collapsed ? item.label[language] : undefined}
             onClick={() => setIsSidebarOpen(false)}
             className={({ isActive }) =>
-              `min-h-11 flex items-center rounded-xl px-4 py-3 text-sm font-medium transition-[background-color,color,box-shadow] ${
+              `min-h-11 flex items-center rounded-xl py-3 text-sm font-medium transition-[background-color,color,box-shadow] ${
                 isActive
                   ? 'bg-[#D4AF37] text-[#0A0A0A] shadow-[0_4px_20px_rgba(212,175,55,0.25)]'
                   : isDark
                     ? 'text-[#CFBE91] hover:bg-[#191919] hover:text-[#F6E8C2]'
                     : 'text-[#8A6B20] hover:bg-[#F6EBD0] hover:text-[#5D4614]'
-              } ${collapsed ? 'justify-center px-2' : 'gap-3'}`
+              } ${collapsed ? 'justify-center px-2' : 'gap-3 px-4'}`
             }
           >
             <item.icon size={18} aria-hidden="true" />
@@ -301,16 +274,15 @@ export function DesktopLayout() {
         ))}
       </nav>
 
-      <div className="shrink-0 border-t border-[#D4AF37]/15 p-4">
-        <div className="flex items-center justify-center gap-3">
+      <div className={`shrink-0 border-t border-[#D4AF37]/15 ${collapsed ? "p-3" : "p-4"}`}>
+        <div className={`flex items-center justify-center gap-2 ${collapsed ? "flex-col" : ""}`}>
           <button
             type="button"
             onClick={toggleTheme}
-            className={`flex h-11 w-11 items-center justify-center rounded-xl transition-colors active:scale-95 ${
-              isDark ? 'text-[#CFBE91] hover:bg-[#171717]' : 'text-[#8A6B20] hover:bg-[#F2E4BC]'
-            }`}
+            className="sidebar-utility flex size-11 shrink-0 items-center justify-center rounded-xl active:scale-95"
             aria-label={language === 'fa' ? (isDark ? 'فعال کردن پوسته روشن' : 'فعال کردن پوسته تیره') : (isDark ? 'Use light theme' : 'Use dark theme')}
             aria-pressed={isDark}
+            title={language === 'fa' ? (isDark ? 'پوسته روشن' : 'پوسته تیره') : (isDark ? 'Light theme' : 'Dark theme')}
           >
             {isDark ? <Sun size={18} /> : <Moon size={18} />}
           </button>
@@ -318,10 +290,9 @@ export function DesktopLayout() {
           <button
             type="button"
             onClick={toggleLanguage}
-            className={`flex h-11 w-11 items-center justify-center rounded-xl transition-colors active:scale-95 ${
-              isDark ? 'text-[#CFBE91] hover:bg-[#171717]' : 'text-[#8A6B20] hover:bg-[#F2E4BC]'
-            }`}
+            className="sidebar-utility flex size-11 shrink-0 items-center justify-center rounded-xl active:scale-95"
             aria-label={language === 'fa' ? 'تغییر زبان به انگلیسی' : 'Switch language to Persian'}
+            title={language === 'fa' ? 'English' : 'فارسی'}
           >
             <Languages size={18} />
           </button>
@@ -337,31 +308,6 @@ export function DesktopLayout() {
       }`}
     >
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-[110] focus:rounded-lg focus:bg-[#FAF3E2] focus:p-4 focus:text-[#3B2E13]">{language === 'fa' ? 'رفتن به محتوای اصلی' : 'Skip to main content'}</a>
-      <AnimatePresence>
-        {apiAlert && (
-          <motion.div
-            key={apiAlert.id}
-            initial={{ opacity: 0, y: -70, x: '-50%' }}
-            animate={{ opacity: 1, y: 0, x: '-50%' }}
-            exit={{ opacity: 0, y: -70, x: '-50%' }}
-            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-            className={`pointer-events-none fixed left-1/2 top-4 z-[100] flex w-[min(92vw,30rem)] items-center justify-center gap-2 rounded-2xl border px-4 py-3 text-center text-sm font-bold shadow-2xl backdrop-blur-xl ${
-              isDark
-                ? 'border-[#D4AF37]/35 bg-[#151107]/95 text-[#F3E2AB] shadow-black/50'
-                : 'border-[#B8942A]/40 bg-[#FFF6D8]/95 text-[#6E5317] shadow-[#8A6B20]/20'
-            }`}
-            role="alert"
-          >
-            <AlertTriangle size={18} className="shrink-0 text-amber-500" />
-            <span>
-              {language === 'fa'
-                ? 'خطا در ارتباط با سرویس. لطفاً کمی بعد دوباره تلاش کنید.'
-                : 'Service request failed. Please try again shortly.'}
-            </span>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       {/* Desktop Sidebar */}
       <motion.aside
         initial={false}
@@ -371,7 +317,7 @@ export function DesktopLayout() {
           isDark ? 'bg-[#0B0B0B]' : 'bg-[#FFF3D8]'
         }`}
       >
-        <SidebarContent collapsed={isSidebarCollapsed} canCollapse />
+        {renderSidebar({ collapsed: isSidebarCollapsed, canCollapse: true })}
       </motion.aside>
 
       {/* Mobile Drawer Overlay */}
@@ -416,7 +362,7 @@ export function DesktopLayout() {
             >
               <X size={20} />
             </button>
-            <SidebarContent />
+            {renderSidebar({})}
           </motion.aside>
         )}
       </AnimatePresence>
@@ -431,10 +377,7 @@ export function DesktopLayout() {
           }`}
           style={{ paddingTop: 'env(safe-area-inset-top)' }}
         >
-          <div className="hidden lg:block"><PageBackButton /></div>
-
           <div className="flex items-center gap-1 lg:hidden">
-             <PageBackButton />
              <button 
                 ref={mobileMenuButtonRef}
                 type="button"
@@ -448,7 +391,7 @@ export function DesktopLayout() {
              </button>
           </div>
 
-          <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 sm:gap-3">
+          <div className="ms-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 sm:gap-3">
             {/* Currency Toggle */}
             <div className={`relative flex min-h-[3.25rem] items-center gap-0.5 rounded-full p-1 ${
               isDark
@@ -711,7 +654,7 @@ export function DesktopLayout() {
         {/* Page Content */}
         <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto">
           <div className="flex min-h-full flex-col">
-            <div className="flex-1 p-4 sm:p-6 lg:p-8"><Outlet /></div>
+            <div className="mx-auto w-full min-w-0 max-w-[90rem] flex-1 px-4 py-5 sm:px-6 sm:py-6 lg:px-8"><Outlet /></div>
             <LegalLinks variant="footer" />
           </div>
         </main>

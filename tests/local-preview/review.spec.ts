@@ -3,6 +3,25 @@ import { randomBytes } from 'node:crypto';
 import { writeFileSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 
+test('startup shows a transparent animated mark and respects reduced motion', async ({ page }) => {
+  const start = Date.now();
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(start + 500);
+  await page.goto('/auth');
+  const splash = page.locator('.splash-content');
+  await expect(splash).toBeAttached();
+  await expect(splash.locator('.brand-logo')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(splash).toHaveCSS('animation-name', 'splash-enter');
+  await page.clock.fastForward(500);
+  await expect(splash).toHaveCount(0);
+  await expect(page.locator('#auth-password')).toBeVisible();
+  await page.evaluate(() => sessionStorage.removeItem('splash-shown'));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload();
+  await expect(page.locator('#auth-password')).toBeVisible();
+  await expect(splash).toHaveCount(0);
+});
+
 test('local accounts, alerts and in-app notices work without external delivery', async ({ page, request }) => {
   const health = await request.get('http://127.0.0.1:43187/__preview__/health');
   expect(health.status()).toBe(200);
@@ -65,7 +84,8 @@ test('local accounts, alerts and in-app notices work without external delivery',
     await page.setViewportSize({ width, height: 844 });
     for (const [url, title] of [
       ['/support', 'Support'], ['/contact', 'Contact Us'],
-      ['/advanced-report', 'Advanced TradingView chart'], ['/analysis', 'Smart Analysis'], ['/assistant', 'Smart Assistant'],
+      ['/reference-rates', 'Reference rates'], ['/advanced-report', 'Advanced chart'],
+      ['/analysis', 'Smart Analysis'], ['/assistant', 'Smart Assistant'],
     ]) {
       await page.goto(url);
       await expect(page.getByRole('heading', { name: title, exact: true }).first()).toBeVisible();

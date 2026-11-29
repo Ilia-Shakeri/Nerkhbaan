@@ -22,7 +22,7 @@ test('changing reference periods during a slow read can retry the cancelled peri
     if (reads.length === 1) await new Promise(resolve => setTimeout(resolve, 1500));
     await route.fulfill({ response }).catch(() => {});
   });
-  await page.goto('/');
+  await page.goto('/reference-rates');
   const period = page.getByRole('combobox', { name: 'History period' });
   await period.scrollIntoViewIfNeeded();
   await expect.poll(() => reads.filter(value => value === '30d').length).toBe(1);

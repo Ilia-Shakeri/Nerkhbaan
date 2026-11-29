@@ -10,6 +10,7 @@ export const PUBLIC_ROUTE_PATHS = ['/auth', '/forgot-password', '/privacy', '/te
 const AlertsView = lazy(() => import('../views/AlertsView').then((module) => ({ default: module.AlertsView })));
 const DesktopLayout = lazy(() => import('../layouts/DesktopLayout').then((module) => ({ default: module.DesktopLayout })));
 const DashboardView = lazy(() => import('../views/DashboardView').then((module) => ({ default: module.DashboardView })));
+const ReferenceRatesView = lazy(() => import('../views/ReferenceRatesView').then((module) => ({ default: module.ReferenceRatesView })));
 const SettingsView = lazy(() => import('../views/SettingsView').then((module) => ({ default: module.SettingsView })));
 const ContactView = lazy(() => import('../views/ContactView').then((module) => ({ default: module.ContactView })));
 const LegalView = lazy(() => import('../views/LegalView').then((module) => ({ default: module.LegalView })));
@@ -43,6 +44,7 @@ export const AppRouter = () => {
         }
       >
         <Route index element={<DeferredPage><DashboardView /></DeferredPage>} />
+        <Route path="reference-rates" element={<DeferredPage><ReferenceRatesView /></DeferredPage>} />
         <Route path="alerts" element={<DeferredPage><AlertsView /></DeferredPage>} />
         <Route path="advanced-report" element={<DeferredPage><AdvancedReportView /></DeferredPage>} />
         <Route path="analysis" element={<DeferredPage><ChartAnalysisView /></DeferredPage>} />

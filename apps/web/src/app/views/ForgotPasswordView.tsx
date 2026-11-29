@@ -1,3 +1,4 @@
+import { PageTitle } from '../components/PageTitle';
 import { PageBackButton } from '../components/PageBackButton';
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
@@ -126,34 +127,34 @@ export function ForgotPasswordView() {
               {/* Replaced IranNastaliq with the unified Noto Nastaliq font, negative top margin (-mt-3) brings it close */}
               {step === 1 && (
                 <>
-                  <h1 
+                  <PageTitle icon={KeyRound}
                     className={`relative z-0 -mt-3 px-1 pb-3 pt-0 ${isRtl ? 'text-4xl font-normal leading-[1.8]' : 'text-3xl font-black tracking-tight'} ${isDark ? 'bg-gradient-to-r from-[#D4AF37] via-[#F3E2AB] to-[#D4AF37] bg-clip-text text-transparent' : 'bg-gradient-to-r from-[#8A6A23] via-[#5E4714] to-[#8A6A23] bg-clip-text text-transparent'}`}
                     style={isRtl ? { fontFamily: 'Noto_Nastaliq_Urdu, Noto Nastaliq Urdu, serif' } : undefined}
                   >
                     {t.title1[language]}
-                  </h1>
+                  </PageTitle>
                   <p className={`mt-2 text-sm font-medium ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>{t.desc1[language]}</p>
                 </>
               )}
               {step === 2 && (
                 <>
-                  <h1 
+                  <PageTitle icon={KeyRound}
                     className={`relative z-0 -mt-3 px-1 pb-3 pt-0 ${isRtl ? 'text-4xl font-normal leading-[1.8]' : 'text-3xl font-black tracking-tight'}`}
                     style={isRtl ? { fontFamily: 'Noto_Nastaliq_Urdu, Noto Nastaliq Urdu, serif' } : undefined}
                   >
                     {t.title2[language]}
-                  </h1>
+                  </PageTitle>
                   <p className={`mt-2 text-sm font-medium ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>{t.desc2[language]}</p>
                 </>
               )}
               {step === 3 && (
                 <>
-                  <h1 
+                  <PageTitle icon={KeyRound}
                     className={`relative z-0 -mt-3 px-1 pb-3 pt-0 text-emerald-500 ${isRtl ? 'text-4xl font-normal leading-[1.8]' : 'text-3xl font-black tracking-tight'}`}
                     style={isRtl ? { fontFamily: 'Noto_Nastaliq_Urdu, Noto Nastaliq Urdu, serif' } : undefined}
                   >
                     {t.title3[language]}
-                  </h1>
+                  </PageTitle>
                   <p className={`mt-2 text-sm font-medium ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>{t.desc3[language]}</p>
                 </>
               )}

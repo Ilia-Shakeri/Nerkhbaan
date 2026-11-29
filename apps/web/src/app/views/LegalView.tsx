@@ -1,5 +1,5 @@
+import { PageTitle } from '../components/PageTitle';
 import { Link } from 'react-router-dom';
-import { PageBackButton } from '../components/PageBackButton';
 import { useEffect, useRef } from 'react';
 import { Languages, Mail, ShieldCheck } from 'lucide-react';
 import { Button } from '@nerkhbaan/ui/app/components/ui/button';
@@ -20,16 +20,14 @@ export function LegalView({ kind }: { kind: PolicyKind }) {
   return (
     <div className={`flex min-h-dvh flex-col ${isDark ? 'bg-[#080808] text-[#E8D9AE]' : 'bg-[#FFF8E8] text-[#3B2E13]'}`}>
       <header className={`sticky top-0 z-10 border-b backdrop-blur-xl ${isDark ? 'border-white/10 bg-[#080808]/90' : 'border-[#D4AF37]/20 bg-[#FFF8E8]/90'}`}>
-        <div className="mx-auto flex min-h-16 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
-          <PageBackButton />
+        <div className="mx-auto flex min-h-16 max-w-[90rem] items-center justify-end gap-3 px-4 sm:px-6">
           <Button type="button" variant="outline" onClick={toggleLanguage} className="gap-2"><Languages size={17} />{language === 'fa' ? 'English' : 'فارسی'}</Button>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
+      <main className="mx-auto w-full max-w-[90rem] flex-1 px-4 py-8 sm:px-6 sm:py-12">
         <div className={`mb-6 overflow-hidden rounded-3xl border p-6 sm:p-8 ${isDark ? 'border-[#D4AF37]/20 bg-[#11100D]' : 'border-[#D4AF37]/30 bg-[#FFF3D8]'}`}>
-          <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#D4AF37] text-[#171006] shadow-sm"><ShieldCheck size={24} /></div>
-          <h1 ref={heading} tabIndex={-1} className={`text-3xl font-black focus:outline-none sm:text-4xl ${isDark ? 'text-[#F5E8C2]' : 'text-[#4F390D]'}`}>{policyTitles[kind][language]}</h1>
+          <PageTitle icon={ShieldCheck} iconClassName="text-emerald-700 dark:text-emerald-300" ref={heading} tabIndex={-1} className={`text-3xl font-black focus:outline-none sm:text-4xl ${isDark ? 'text-[#F5E8C2]' : 'text-[#4F390D]'}`}>{policyTitles[kind][language]}</PageTitle>
           <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
             <span className={`rounded-full border px-3 py-1 ${isDark ? 'border-white/10 bg-white/5' : 'border-black/10 bg-white/55'}`}>{language === 'fa' ? 'نسخه متن' : 'Policy version'}: <bdi>{POLICY_VERSION}</bdi></span>
             <a href={`mailto:${OPERATOR_EMAIL}`} className="legal-footer-link inline-flex min-h-11 items-center gap-2 font-semibold"><Mail size={16} /><bdi>{OPERATOR_EMAIL}</bdi></a>

@@ -47,10 +47,11 @@ export function ReferenceRatesPanel() {
           const reply = await getReferenceRates(timeframe, request.signal);
           if (!active || request.signal.aborted || logoutIsPending() || generation !== logoutGeneration()
               || rightsArePending() || reply.rights_revision !== currentRightsRevision()) return;
+          lastRequest.current[timeframe] = startedAt;
           cache.current[timeframe] = reply;
           setData(reply); setFailed(false); setNow(Date.now());
         } catch {
-          if (active && !request.signal.aborted && !logoutIsPending()) { setData(null); setFailed(true); }
+          if (active && !request.signal.aborted && !logoutIsPending()) { setFailed(true); setNow(Date.now()); }
         } finally {
           // A cancelled read has no result to reuse when this period becomes visible again.
           if (request.signal.aborted && lastRequest.current[timeframe] === startedAt) {
@@ -180,8 +181,7 @@ export function ReferenceRatesPanel() {
   return <section ref={section} aria-labelledby="reference-rates-title" data-reference-panel className={`rounded-3xl border p-4 sm:p-5 ${dark ? 'border-[#D4AF37]/20 bg-[#121008]' : 'border-[#D4AF37]/30 bg-[#FFFBF0]'}`}>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h2 id="reference-rates-title" className={`text-lg font-semibold ${foreground}`}>{fa ? 'نرخ‌های مرجع' : 'Reference rates'}</h2>
-        <p className={`mt-1 max-w-3xl text-xs leading-6 ${muted}`}>{fa ? 'مرجع‌های منتشرشده و محاسباتی ایران؛ مستقل از قیمت‌های بازار بالا. این بخش فقط برای مشاهده است و هشدار قیمت نمی‌سازد.' : 'Published and calculated Iranian references, separate from the market prices above. Read-only; these values do not trigger price alerts.'}</p>
+        <p className={`max-w-3xl text-sm leading-7 ${muted}`}>{fa ? 'نرخ‌های منتشرشده و محاسباتی ایران، با زمان و منبع هر نرخ.' : 'Published and calculated Iranian rates, with their source and timestamp.'}</p>
       </div>
       <label className={`flex items-center gap-2 text-xs ${muted}`}>
         {fa ? 'بازهٔ آرشیو' : 'History period'}
@@ -190,6 +190,9 @@ export function ReferenceRatesPanel() {
         </select>
       </label>
     </div>
+    {result && failed && <p role="status" className={`mt-4 text-xs ${muted}`}>
+      {fa ? 'بازخوانی انجام نشد. آخرین داده همراه با زمان آن نمایش داده می‌شود.' : 'Refresh failed. The last available data and its timestamp are shown.'}
+    </p>}
     {!result ? failed ? <p role="alert" className={`mt-4 text-sm ${muted}`}>{fa ? 'نرخ‌های مرجع دریافت نشد. هنگام نمایش، هر دقیقه دوباره بررسی می‌شود.' : 'Reference rates could not be loaded. Retrying once a minute while this panel is visible.'}</p>
       : <div role="status" className="mt-4"><span className={`text-xs ${muted}`}>{fa ? 'در انتظار دادهٔ مرجع…' : 'Waiting for reference data…'}</span><div aria-hidden="true" className="mt-3 grid gap-3 md:grid-cols-3">{[0, 1, 2].map(key => <div key={key} className={`h-32 rounded-2xl border ${card}`} />)}</div></div>
       : <div className="mt-4 grid gap-3 md:grid-cols-3">{result.references.filter(item => Object.prototype.hasOwnProperty.call(CARD_KEYS, item.instrument_id)).map(renderCard)}</div>}

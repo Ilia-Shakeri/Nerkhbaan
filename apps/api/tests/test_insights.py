@@ -6,9 +6,12 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import httpx
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 os.environ.setdefault("JWT_SECRET_KEY", "test-only-secret-key-that-is-long-enough")
 
+from app.routers import insights as routes
 from app.services.insights import MarketInsightEngine, ProviderConfig
 
 
@@ -156,6 +159,74 @@ class InsightFallbackTests(unittest.IsolatedAsyncioTestCase):
             settings_stub.openrouter_api_key = None
 
         self.assertNotIn("openrouter", [provider.name for provider in engine.providers])
+
+
+class AnalyzeChartRouteTests(unittest.TestCase):
+    def setUp(self) -> None:
+        app = FastAPI()
+        app.include_router(routes.router)
+        app.dependency_overrides[routes.get_current_user] = lambda: types.SimpleNamespace(id=7)
+        self.client = TestClient(app)
+        self.addCleanup(self.client.close)
+        self.prices = self.enterContext(patch.object(routes.legacy_pricing_adapter, "get_prices",
+                                                   new_callable=AsyncMock))
+        self.history = self.enterContext(patch.object(routes.legacy_pricing_adapter, "get_history",
+                                                    new_callable=AsyncMock))
+        self.remote = self.enterContext(patch.object(routes.insight_engine, "analyze_chart",
+                                                   new_callable=AsyncMock))
+        self.enterContext(patch.object(routes, "_enforce_rate_limit"))
+        self.enterContext(patch.object(routes.rights, "enforced", return_value=True))
+        self.enterContext(patch.object(routes.rights, "revision", return_value="allowed-current"))
+        self.prices.return_value = {
+            "rights_revision": "allowed-current",
+            "assets": [
+                {"asset": asset, "price_toman": 50000, "toman_status": "live",
+                 "price_usd": None, "usd_status": "unavailable", "trend": "neutral"}
+                for asset in ("gold", "silver", "btc", "usdt")
+            ],
+        }
+        self.history.return_value = {"rights_revision": "allowed-current", "status": "partial",
+                                     "points": [{"value_toman": 40000}, {"value_toman": 50000}]}
+
+    def test_allowed_toman_only_assets_return_local_analysis_without_external_processing(self):
+        for asset in ("gold", "silver", "btc", "usdt"):
+            with self.subTest(asset=asset):
+                reply = self.client.post("/api/insights/analyze", json={"asset": asset, "language": "en"})
+                self.assertEqual(reply.status_code, 200)
+                self.assertEqual(reply.json()["mode"], "local")
+                self.assertIn("+25.00%", reply.json()["analysis"])
+                self.assertNotIn("USD", reply.json()["analysis"])
+                self.history.assert_awaited_with(asset, "30d")
+        self.remote.assert_not_awaited()
+
+    def test_mismatched_history_permission_returns_conflict(self):
+        self.history.return_value["rights_revision"] = "withdrawn"
+        reply = self.client.post("/api/insights/analyze", json={"asset": "gold"})
+        self.assertEqual(reply.status_code, 409)
+        self.remote.assert_not_awaited()
+
+    def test_missing_history_still_explains_the_current_price(self):
+        self.history.side_effect = TimeoutError()
+        reply = self.client.post("/api/insights/analyze", json={"asset": "gold", "language": "fa"})
+        self.assertEqual(reply.status_code, 200)
+        self.assertIn("تومان", reply.json()["analysis"])
+        self.assertIn("دادهٔ کافی", reply.json()["analysis"])
+        self.remote.assert_not_awaited()
+
+    def test_expired_quote_uses_history_and_labels_it_as_archived(self):
+        self.prices.return_value["assets"][0].update(toman_status="expired", price_toman=99999)
+        reply = self.client.post("/api/insights/analyze", json={"asset": "gold", "language": "en"})
+        self.assertEqual(reply.status_code, 200)
+        self.assertIn("Last archived value in the 30-day window", reply.json()["analysis"])
+        self.assertNotIn("99,999", reply.json()["analysis"])
+        self.remote.assert_not_awaited()
+
+    def test_no_current_or_historical_data_still_returns_conflict(self):
+        self.prices.return_value["assets"][0]["toman_status"] = "expired"
+        self.history.return_value["points"] = []
+        reply = self.client.post("/api/insights/analyze", json={"asset": "gold"})
+        self.assertEqual(reply.status_code, 409)
+        self.remote.assert_not_awaited()
 
 
 if __name__ == "__main__":

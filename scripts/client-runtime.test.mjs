@@ -33,6 +33,7 @@ function clientHarness(shared, locks) {
   const axios = {
     create: config => { shared.baseURLs.push(config.baseURL); return instance; },
     isAxiosError: error => Boolean(error.response),
+    isCancel: error => error?.__CANCEL__ === true,
     get: async (_url, config) => {
       if (config.headers.Authorization !== 'Bearer current-access') throw { response: { status: 401 } };
       return { data: { id: 1 } };
@@ -49,10 +50,18 @@ function clientHarness(shared, locks) {
     async setCredentials(value) { shared.credentials = value; }, async clearCredentials() { shared.credentials = null; },
   } } };
   const exported = moduleAt('apps/web/src/app/services/api.ts', { __env: { VITE_API_URL: '/api' }, navigator: { locks }, window, document: { documentElement: { lang: 'en' } } }, { axios, './logout-state': { logoutIsPending: () => Boolean(shared.pending), logoutGeneration: () => shared.generation || 0, beginLogout: () => { shared.pending = true; shared.generation = (shared.generation || 0) + 1; }, finishLogout: success => { if (success) shared.pending = false; } } });
-  return { exported, fail: url => interceptors.error({ config: { url }, response: { status: 401 } }) };
+  return { exported, fail: url => interceptors.error({ config: { url }, response: { status: 401 } }), reject: interceptors.error };
 }
 
 function sharedSession() { return { credentials: { access_token: 'original-access', refresh_token: 'original-refresh' }, rotations: 0, reads: 0, baseURLs: [], calls: [] }; }
+
+test('cancelled reads preserve the original error and skip session rotation', async () => {
+  const shared = sharedSession();
+  const client = clientHarness(shared);
+  const cancelled = { __CANCEL__: true, config: { url: 'prices' } };
+  await assert.rejects(client.reject(cancelled), error => error === cancelled);
+  assert.equal(shared.rotations, 0);
+});
 
 test('daily closing prices show their Tehran date without an invented observation hour', () => {
   const history = moduleAt('apps/web/src/app/services/history-time.ts', { Intl, Date }, {});

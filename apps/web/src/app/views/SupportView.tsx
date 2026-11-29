@@ -1,3 +1,4 @@
+import { PageTitle } from '../components/PageTitle';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { MessageCircle, Send, Loader2 } from 'lucide-react';
@@ -229,7 +230,7 @@ export function SupportView() {
   return (
     <div className="h-full flex flex-col space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className={`text-3xl font-bold ${isDark ? 'text-white' : 'text-[#3B2E13]'}`}>{t.title[language]}</h1>
+        <PageTitle icon={MessageCircle} iconClassName="text-emerald-700 dark:text-emerald-300" className={`text-3xl font-bold ${isDark ? 'text-white' : 'text-[#3B2E13]'}`}>{t.title[language]}</PageTitle>
         <Button
           onClick={() => setShowNewTicketForm(!showNewTicketForm)}
           aria-expanded={showNewTicketForm}

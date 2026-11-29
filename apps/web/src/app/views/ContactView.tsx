@@ -1,3 +1,4 @@
+import { PageTitle } from '../components/PageTitle';
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MessageSquare } from 'lucide-react';
@@ -19,17 +20,17 @@ export function ContactView() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-8">
-      <div className="space-y-2 text-center">
-        <h1 className={`text-3xl font-bold ${isDark ? 'text-[#E7D49A]' : 'text-[#5F4A16]'}`}>
+    <div className="space-y-5">
+      <div className="space-y-2">
+        <PageTitle icon={MessageSquare} iconClassName="text-blue-700 dark:text-blue-300" className={`text-3xl font-bold ${isDark ? 'text-[#E7D49A]' : 'text-[#5F4A16]'}`}>
           {t.title[language]}
-        </h1>
+        </PageTitle>
         <p className={`text-sm ${isDark ? 'text-[#A89668]' : 'text-[#8A6B20]'}`}>
           {t.subtitle[language]}
         </p>
       </div>
 
-      <div className="mx-auto max-w-xl">
+      <div className="max-w-xl">
         <button
           type="button"
           onClick={() => navigate('/support')}

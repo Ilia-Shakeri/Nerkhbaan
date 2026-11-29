@@ -88,6 +88,14 @@ test('touch users can see the desktop sidebar collapse control without hover', a
     await expect(collapse).toBeVisible();
     expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
     expect(await collapse.evaluate(e => getComputedStyle(e).opacity)).toBe('1');
+    await collapse.click();
+    const theme = page.getByRole('button', { name: 'Use light theme', exact: true });
+    const language = page.getByRole('button', { name: 'Switch language to Persian', exact: true });
+    await expect(theme).toBeVisible();
+    await expect(language).toBeVisible();
+    const [a, b] = await Promise.all([theme.boundingBox(), language.boundingBox()]);
+    expect(a!.x).toBeCloseTo(b!.x);
+    expect(b!.y - a!.y).toBeGreaterThanOrEqual(44);
   } finally { await context.close(); }
 });
 
@@ -170,10 +178,16 @@ test('analysis keeps flat and missing changes neutral and respects the numeric d
     const value = page.getByRole('button', { name, exact: true }).locator('div').last();
     await expect(value).toHaveClass(new RegExp(color));
   }
+  await page.route('**/api/insights/analyze', route => route.fulfill({
+    json: { asset: 'gold', mode: 'local', analysis: 'Gold market snapshot' },
+  }));
+  await page.getByRole('button', { name: 'Gold 0%', exact: true }).click();
+  await expect(page.getByText('Summary calculated from Nerkhbaan data')).toBeVisible();
+  await expect(page.getByText('Gold market snapshot')).toBeVisible();
 });
 
 
-test('pickers match light and dark themes and back returns within the website', async ({ page }) => {
+test('alert pickers match both themes and the header has no back button', async ({ page }) => {
   await customer(page); await page.setViewportSize({ width: 390, height: 844 });
   for (const [theme, color] of [['dark', 'rgb(21, 18, 13)'], ['light', 'rgb(255, 250, 240)']]) {
     await page.goto(web); await page.evaluate(theme => localStorage.setItem('theme', theme), theme);
@@ -188,18 +202,50 @@ test('pickers match light and dark themes and back returns within the website', 
     await page.keyboard.press('Escape'); await select.selectOption('silver');
     await expect(select).toHaveValue('silver'); await page.keyboard.press('Escape');
   }
-  await page.getByRole('button', { name: 'Back', exact: true }).click();
-  await expect(page).toHaveURL(web + '/');
+  await expect(page.locator('header').getByRole('button', { name: 'Back', exact: true })).toHaveCount(0);
+  await expect(page).toHaveURL(web + '/alerts');
 });
 
-test('all four card marks load without logo frames or the two removed controls', async ({ page }) => {
-  await customer(page); await page.goto(web);
+test('all four assets draw history with their available currency and transparent marks', async ({ page }) => {
+  await customer(page);
+  await page.addInitScript(() => localStorage.setItem('currencyMode', 'usd'));
+  await page.route('**/api/prices', async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const asset of body.assets) {
+      if (asset.asset !== 'silver') {
+        asset.price_usd = null;
+        asset.usd_status = 'unavailable';
+      }
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await page.route('**/api/prices/*/history?**', async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    if (body.asset !== 'silver') {
+      for (const point of body.points) point.value_usd = null;
+    }
+    if (body.asset === 'usdt') body.points = body.points.slice(-1);
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto(web);
   await expect(page.locator('[data-market-card]')).toHaveCount(4);
   await expect(page.getByRole('button', { name: /^Move .+ to first$/ })).toHaveCount(0);
+  await expect(page.locator('[data-reference-panel]')).toHaveCount(0);
   for (const card of await page.locator('[data-market-card]').all()) {
     const icon = card.locator('.asset-icon'); await expect(icon).toBeVisible();
     expect(await icon.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth > 0)).toBe(true);
+    await expect(card.locator('[data-chart-interactive] canvas').first()).toBeVisible();
+    if (await card.getAttribute('data-market-card') !== 'silver') {
+      await expect(card.getByText('Available currency', { exact: true })).toBeVisible();
+    }
   }
+  await page.locator('[data-market-card="gold"]').getByRole('button', { name: 'Create an alert for Gold' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText(/Target.*Toman/)).toBeVisible();
+  await expect(dialog.locator('.asset-icon')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await page.keyboard.press('Escape');
   for (const logo of await page.locator('img.brand-logo').all()) await expect(logo).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await page.goto(web + '/support');
   await expect(page.getByRole('button', { name: 'Refresh support', exact: true })).toHaveCount(0);
@@ -237,17 +283,14 @@ test('administrator reads refresh quietly, pause during editing and back follows
 });
 
 
-test('back stays in the header without covering content at narrow widths or large text', async ({ page }) => {
+test('the customer header fits narrow screens with large text and admin back stays available', async ({ page }) => {
   await customer(page);
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto(web + '/assistant');
     await page.evaluate(() => document.documentElement.style.fontSize = '200%');
-    const back = page.getByRole('button', { name: 'Back', exact: true });
-    await expect(back).toBeVisible();
-    const b = (await back.boundingBox())!;
-    expect(b.width).toBe(44); expect(b.height).toBe(44);
-    expect(await back.evaluate(e => !!e.closest('header'))).toBe(true);
+    await expect(page.locator('header').getByRole('button', { name: 'Back', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Open menu', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
   await administrator(page); await page.goto(admin + '/#/communications');

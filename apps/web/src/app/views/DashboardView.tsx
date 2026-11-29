@@ -2,7 +2,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ColorType, CrosshairMode, LineSeries, createChart, type IChartApi, type ISeriesApi, type LineData, type Time, type UTCTimestamp } from 'lightweight-charts';
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BellPlus, Webhook, Mail, Smartphone, AlertTriangle, Maximize2, ChevronDown, Database, RefreshCw } from 'lucide-react';
+import { BellPlus, Webhook, Mail, Smartphone, AlertTriangle, Maximize2, ChevronDown, Database, RefreshCw, LayoutDashboard } from 'lucide-react';
 import { AssetIcon } from '../components/AssetIcon';
 
 import { Card, CardContent, CardHeader, CardTitle } from '@nerkhbaan/ui/app/components/ui/card';
@@ -11,11 +11,11 @@ import { useAppContext } from '../context/AppContext';
 import { Modal } from '@nerkhbaan/ui/app/components/ui/Modal';
 import { Input } from '@nerkhbaan/ui/app/components/ui/input';
 import { Switch } from '@nerkhbaan/ui/app/components/ui/switch';
-import { ReferenceRatesPanel } from '../components/ReferenceRatesPanel';
+import { PageTitle } from '../components/PageTitle';
 import { subscribePricesConnection } from '../services/prices-connection';
 import { toast } from 'sonner';
 import { formatHistoryTimestamp, historyTimeInfoForCurrency, isDailyHistory, publicationTimeDetails, type HistoryTimeInfo } from '../services/history-time';
-import { acceptRightsRevision, canonicalLegDetails, clearSnapshotPrices, currentRightsRevision, PRICING_RIGHTS_EVENT, safeAttributions } from '../services/price-stream';
+import { acceptRightsRevision, canonicalLegDetails, clearSnapshotPrices, currentRightsRevision, PRICING_RIGHTS_EVENT, rightsArePending, safeAttributions } from '../services/price-stream';
 import {
   api,
   formatPrice,
@@ -44,6 +44,7 @@ type AssetPoint = HistoryTimeInfo & {
 
 type AssetCard = {
   id: AssetId;
+  currency: CurrencyMode;
   label: { fa: string; en: string };
   priceUsd: number | null;
   priceToman: number | null;
@@ -79,10 +80,10 @@ const CHART_ORDER_STORAGE_KEY = 'dashboard-chart-order-v3';
 const DEFAULT_ASSET_ORDER: AssetId[] = ['gold', 'silver', 'usdt', 'btc'];
 const TIMEFRAMES: PriceTimeframe[] = ['1h', '24h', '7d', '30d', '1y'];
 const DEFAULT_TIMEFRAMES: Record<AssetId, PriceTimeframe> = {
-  gold: '24h',
+  gold: '7d',
   silver: '30d',
-  usdt: '24h',
-  btc: '24h',
+  usdt: '7d',
+  btc: '7d',
 };
 
 const CHART_COLORS: Record<AssetId, { dark: string; light: string }> = {
@@ -175,11 +176,23 @@ const normalizeStatus = (value: unknown): OperationalPriceStatus => {
     : 'unavailable';
 };
 
+const otherCurrency = (mode: CurrencyMode): CurrencyMode => mode === 'usd' ? 'toman' : 'usd';
+
+function priceCurrency(asset: PriceAsset | undefined, preferred: CurrencyMode): CurrencyMode {
+  const hasPrice = (mode: CurrencyMode) => {
+    const value = mode === 'usd' ? asset?.price_usd : asset?.price_toman;
+    const status = mode === 'usd' ? asset?.usd_status : asset?.toman_status;
+    return status !== 'unavailable' && typeof value === 'number' && Number.isFinite(value) && value > 0;
+  };
+  return !hasPrice(preferred) && hasPrice(otherCurrency(preferred)) ? otherCurrency(preferred) : preferred;
+}
+
 const buildLiveCard = (asset: PriceAsset | undefined, id: AssetId, mode: CurrencyMode): AssetCard => {
   if (!asset) {
     const placeholder = buildPlaceholderAsset(id);
     return {
       id,
+      currency: mode,
       label: { fa: placeholder.label_fa, en: placeholder.label_en },
       priceUsd: placeholder.price_usd,
       priceToman: placeholder.price_toman,
@@ -210,6 +223,7 @@ const buildLiveCard = (asset: PriceAsset | undefined, id: AssetId, mode: Currenc
   }
   return {
     id,
+    currency: mode,
     label: { fa: asset.label_fa, en: asset.label_en },
     priceUsd: asset.price_usd,
     priceToman: asset.price_toman,
@@ -229,7 +243,7 @@ const buildLiveCard = (asset: PriceAsset | undefined, id: AssetId, mode: Currenc
     staleMinutes: asset.stale_minutes,
     chartError: asset.chart_error,
     chartErrorMessage: asset.chart_error_message,
-    observedAt: (mode === 'usd' ? asset.usd_observed_at : asset.toman_observed_at) ?? asset.observed_at ?? null,
+    observedAt: (mode === 'usd' ? asset.usd_observed_at : asset.toman_observed_at) ?? null,
     sourceObservedAt: (mode === 'usd' ? asset.usd_observed_at : asset.toman_observed_at) ?? null,
     canonicalAt: asset.canonical_at ?? null,
     ageSeconds: asset.age_seconds ?? (asset.stale_minutes === null ? null : asset.stale_minutes * 60),
@@ -464,6 +478,7 @@ function FinancialChart({
   useEffect(() => {
     setCrosshairPoint(null);
     chartRef.current?.applyOptions({ timeScale: { timeVisible: !dailyOnly } });
+    seriesRef.current?.applyOptions({ pointMarkersVisible: data.length === 1 });
     seriesRef.current?.setData(data);
     if (data.length > 0 && !fittedRef.current) {
       chartRef.current?.timeScale().fitContent();
@@ -525,6 +540,7 @@ export function DashboardView() {
   const [dragReadyAssetId, setDragReadyAssetId] = useState<AssetId | null>(null);
   const [isAlertModalOpen, setIsAlertModalOpen] = useState(false);
   const [selectedAssetForAlert, setSelectedAssetForAlert] = useState<AssetId>('gold');
+  const [alertCurrency, setAlertCurrency] = useState<CurrencyMode>(currencyMode);
   const [alertTargetPrice, setAlertTargetPrice] = useState('');
   const [alertPriceSourceMode, setAlertPriceSourceMode] = useState<PriceSourceMode>('ordinary');
   const [alertNotifyApp, setAlertNotifyApp] = useState(true);
@@ -538,7 +554,10 @@ export function DashboardView() {
   const [sourceDetails, setSourceDetails] = useState<Partial<Record<AssetId, InstrumentSourcesResponse>>>({});
   const [sourceLoading, setSourceLoading] = useState<Partial<Record<AssetId, boolean>>>({});
   const [sourceErrors, setSourceErrors] = useState<Partial<Record<AssetId, string>>>({});
-  const [rightsRevision, setRightsRevision] = useState(currentRightsRevision);
+  const [{ revision: rightsRevision, pending: rightsPending }, setRights] = useState(() => ({
+    revision: currentRightsRevision(),
+    pending: rightsArePending(),
+  }));
   const sourceGeneration = useRef(0);
   const lastWsEventsRef = useRef(new Map<string, { sequence: number | null; timestamp: number | null }>());
   const dragActivationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -573,6 +592,7 @@ export function DashboardView() {
       return {
         queryKey: queryKeys.priceHistory(asset, assetTimeframe, rightsRevision),
         queryFn: ({ signal }: { signal: AbortSignal }) => getPriceHistory(asset, assetTimeframe, signal, rightsRevision),
+        enabled: !rightsPending && Boolean(rightsRevision || !pricesQuery.isPending),
         staleTime: assetTimeframe === '1h' || assetTimeframe === '24h' ? 30_000 : 5 * 60_000,
         refetchInterval: assetTimeframe === '1h' || assetTimeframe === '24h' ? 60_000 : 5 * 60_000,
         refetchIntervalInBackground: false,
@@ -708,8 +728,7 @@ export function DashboardView() {
   }, [queryClient]);
 
   const pricesData = pricesQuery.data?.assets ?? EMPTY_ASSETS;
-  const isLoading = pricesQuery.isPending;
-  const loadError = pricesQuery.error instanceof Error ? pricesQuery.error.message : null;
+  const pricesUnavailable = pricesQuery.isError && !pricesQuery.data;
 
   const historyByAsset = useMemo(() => {
     const next: Record<AssetId, AssetPoint[]> = { gold: [], silver: [], usdt: [], btc: [] };
@@ -722,18 +741,26 @@ export function DashboardView() {
   const orderedAssets = useMemo(() => {
     return assetOrder.map((id) => {
       const live = pricesData.find((a) => a.asset === id);
-      const card = buildLiveCard(live, id, currencyMode);
+      const card = buildLiveCard(live, id, priceCurrency(live, currencyMode));
       return { ...card, history: historyByAsset[id] };
     });
   }, [assetOrder, historyByAsset, pricesData, currencyMode]);
 
-  const chartByAsset = useMemo(() => Object.fromEntries(DEFAULT_ASSET_ORDER.map(id => [id, toChartData(historyByAsset[id], currencyMode)])) as Record<AssetId, LineData<UTCTimestamp>[]>, [historyByAsset, currencyMode]);
+  const chartByAsset = useMemo(() => Object.fromEntries(orderedAssets.map(asset => {
+    const preferred = toChartData(asset.history, asset.currency);
+    if (preferred.length) return [asset.id, { data: preferred, currency: asset.currency }];
+    const alternate = otherCurrency(asset.currency);
+    const data = toChartData(asset.history, alternate);
+    return [asset.id, { data, currency: data.length ? alternate : asset.currency }];
+  })) as Record<AssetId, { data: LineData<UTCTimestamp>[]; currency: CurrencyMode }>, [orderedAssets]);
+  const displayedCurrencies = DEFAULT_ASSET_ORDER.map(id => orderedAssets.find(asset => asset.id === id)?.currency).join(',');
+
   useEffect(() => {
     const changed = (event: Event) => {
       const detail = (event as CustomEvent<{ revision: string; origin: string }>).detail;
       sourceGeneration.current += 1;
       lastWsEventsRef.current.clear();
-      setRightsRevision(detail.revision);
+      setRights({ revision: detail.revision, pending: rightsArePending() });
       setExpandedSources({}); setSourceDetails({}); setSourceErrors({}); setSourceLoading({});
       setFullscreenAsset(null);
       const obsolete = (query: { queryKey: readonly unknown[] }) => query.queryKey.includes('history') || query.queryKey[0] === 'insights';
@@ -758,14 +785,15 @@ export function DashboardView() {
     setSourceErrors({});
     setSourceLoading({});
     sourceGeneration.current += 1;
-  }, [currencyMode]);
+  }, [displayedCurrencies]);
 
   const loadSourcePanel = async (assetId: AssetId) => {
     const generation = sourceGeneration.current;
     setSourceLoading((current) => ({ ...current, [assetId]: true }));
     setSourceErrors((current) => ({ ...current, [assetId]: '' }));
     try {
-      const details = await api.instruments.sources(INSTRUMENT_IDS[assetId][currencyMode]);
+      const mode = orderedAssets.find(asset => asset.id === assetId)?.currency ?? currencyMode;
+      const details = await api.instruments.sources(INSTRUMENT_IDS[assetId][mode]);
       if (generation !== sourceGeneration.current) return;
       setSourceDetails((current) => ({ ...current, [assetId]: details }));
     } catch (error) {
@@ -787,7 +815,7 @@ export function DashboardView() {
   useEffect(() => {
     const timer = setInterval(() => { DEFAULT_ASSET_ORDER.forEach(id => { if (expandedSources[id] && !sourceLoading[id]) void loadSourcePanel(id); }); }, 30000);
     return () => clearInterval(timer);
-  }, [expandedSources, currencyMode, sourceLoading]);
+  }, [expandedSources, displayedCurrencies, sourceLoading]);
 
   const reorderAssets = (draggedId: AssetId, targetId: AssetId) => {
     setAssetOrder((prev) => {
@@ -833,7 +861,7 @@ export function DashboardView() {
     retry: { fa: 'تلاش دوباره', en: 'Retry' },
   };
 
-  const activeCurrencyLabel = currencyMode === 'usd' ? t.usd[language] : t.toman[language];
+  const currencyLabel = (mode: CurrencyMode) => mode === 'usd' ? t.usd[language] : t.toman[language];
 
   const statusLabels: Record<OperationalPriceStatus, { fa: string; en: string }> = {
     preview: { fa: 'نمونهٔ محلی', en: 'Local sample' },
@@ -868,28 +896,34 @@ export function DashboardView() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="sr-only">{language === 'fa' ? 'داشبورد قیمت‌ها' : 'Price dashboard'}</h1>
+      <PageTitle icon={LayoutDashboard}>{language === 'fa' ? 'داشبورد قیمت‌ها' : 'Price dashboard'}</PageTitle>
       <p className="sr-only" role="status" aria-live="polite">{orderAnnouncement}</p>
 
-      {loadError && (
+      {pricesUnavailable && (
         <div className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs font-medium ${isDark ? 'border-red-500/20 bg-red-500/5 text-red-400' : 'border-red-300 bg-red-50 text-red-700'}`}>
-          <span>{language === 'fa' ? `خطا در دریافت قیمت‌ها: ${loadError}` : `Failed to load prices: ${loadError}`}</span>
+          <span>{language === 'fa' ? 'نرخ جاری فعلاً در دسترس نیست.' : 'Current prices are temporarily unavailable.'}</span>
           <button type="button" onClick={() => pricesQuery.refetch()} className="shrink-0 rounded-lg border border-current px-2 py-1 font-bold">
             {t.retry[language]}
           </button>
         </div>
       )}
+      {pricesQuery.isError && !pricesUnavailable && socketStatus !== 'live' && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {language === 'fa' ? 'بازخوانی نرخ‌ها انجام نشد. زمان آخرین داده در هر کارت آمده است.' : 'Prices could not refresh. Each card shows the last observation time.'}
+        </p>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {orderedAssets.map((asset, idx) => {
         const assetTimeframe = timeframeByAsset[asset.id];
-        const fallbackValue = currencyMode === 'usd'
+        const fallbackValue = asset.currency === 'usd'
           ? asset.priceUsd : asset.priceToman;
-        const activeStatus = currencyMode === 'usd' ? asset.usdStatus : asset.tomanStatus;
+        const activeStatus = asset.currency === 'usd' ? asset.usdStatus : asset.tomanStatus;
         const publicationDetails = publicationTimeDetails(asset.sourceSummary, asset.sourceObservedAt, language);
-        const candidatePrice = currencyMode === 'usd' ? asset.candidatePriceUsd : asset.candidatePriceToman;
+        const candidatePrice = asset.currency === 'usd' ? asset.candidatePriceUsd : asset.candidatePriceToman;
         const isAnomaly = activeStatus === 'verifying' || activeStatus === 'suspicious' || activeStatus === 'suspicious_unconfirmed';
-        const sourceRows = [...(sourceDetails[asset.id]?.sources ?? [])].sort((left, right) => {
+        const details = sourceDetails[asset.id];
+        const sourceRows = [...(details?.instrument_id === INSTRUMENT_IDS[asset.id][asset.currency] ? details.sources : [])].sort((left, right) => {
           const roleRank: Record<string, number> = { primary: 0, verifier: 1, fallback: 2, derived: 3 };
           const leftStale = left.status === 'stale' || left.status === 'expired' || left.status === 'rejected' ? 10 : 0;
           const rightStale = right.status === 'stale' || right.status === 'expired' || right.status === 'rejected' ? 10 : 0;
@@ -898,7 +932,8 @@ export function DashboardView() {
 
         const historyQuery = historyQueries[DEFAULT_ASSET_ORDER.indexOf(asset.id)];
         const historyError = historyQuery?.error instanceof Error ? historyQuery.error : null;
-        const chartData = chartByAsset[asset.id];
+        const { data: chartData, currency: chartCurrency } = chartByAsset[asset.id];
+        const activeCurrencyLabel = currencyLabel(asset.currency);
         const chartColor = isDark ? CHART_COLORS[asset.id].dark : CHART_COLORS[asset.id].light;
         const showChartUnavailable = !historyQuery?.isPending && chartData.length === 0;
         const retryHistory = () => void historyQuery?.refetch();
@@ -1021,6 +1056,8 @@ export function DashboardView() {
                   <Button
                     onClick={() => {
                       setSelectedAssetForAlert(asset.id);
+                      setAlertCurrency(asset.currency);
+                      setAlertTargetPrice('');
                       setAlertPriceSourceMode('ordinary');
                       setIsAlertModalOpen(true);
                     }}
@@ -1040,14 +1077,17 @@ export function DashboardView() {
               <CardContent>
                 <div className="mb-6 flex items-baseline gap-2">
                   <div className={`text-4xl font-bold tracking-tight ${isDark ? 'text-white' : 'text-[#3B2E13]'}`} dir="ltr">
-                    {formatPrice(fallbackValue, currencyMode, language)}
+                    {formatPrice(fallbackValue, asset.currency, language)}
                   </div>
                   <span className={`text-sm font-medium ${isDark ? 'text-[#CDBB8C]' : 'text-[#8A6B26]'}`}>
                     {activeCurrencyLabel}
                   </span>
+                  {asset.currency !== currencyMode && (
+                    <span className="text-xs text-muted-foreground">{language === 'fa' ? 'واحد در دسترس' : 'Available currency'}</span>
+                  )}
                 </div>
 
-                {typeof fallbackValue === 'number' && Number.isFinite(fallbackValue) && <SourceCredits items={currencyMode === 'usd' ? asset.usdAttributions : asset.tomanAttributions} language={language} />}
+                {typeof fallbackValue === 'number' && Number.isFinite(fallbackValue) && <SourceCredits items={asset.currency === 'usd' ? asset.usdAttributions : asset.tomanAttributions} language={language} />}
 
                 <div data-price-details={asset.id} className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
                   isDark ? 'border-white/5 bg-black/20 text-[#A89668]' : 'border-black/5 bg-white/50 text-[#7A5E24]'
@@ -1063,9 +1103,9 @@ export function DashboardView() {
                         <span data-publication-clock="true" dir="ltr">{publicationDetails.timestamp}</span>
                         <span>{publicationDetails.label}</span>
                       </>
-                    ) : (asset.canonicalAt || asset.observedAt) && (
+                    ) : asset.observedAt && (
                       <span dir="ltr">
-                        {new Date(asset.canonicalAt ?? asset.observedAt ?? '').toLocaleString(language === 'fa' ? 'fa-IR' : 'en-US')}
+                        {new Date(asset.observedAt).toLocaleString(language === 'fa' ? 'fa-IR' : 'en-US')}
                       </span>
                     )}
                   </div>
@@ -1094,7 +1134,7 @@ export function DashboardView() {
                       {language === 'fa' ? 'قیمت مشکوک؛ قیمت پذیرفته‌شده هنوز نمایش داده می‌شود.' : 'Suspicious candidate; the last accepted price remains primary.'}
                     </div>
                     <div className="flex flex-wrap gap-x-4 gap-y-1" dir="ltr">
-                      <span>{formatPrice(candidatePrice, currencyMode, language)} {activeCurrencyLabel}</span>
+                      <span>{formatPrice(candidatePrice, asset.currency, language)} {activeCurrencyLabel}</span>
                       {asset.candidateProvider && <span>{asset.candidateProvider}</span>}
                       {asset.candidateObservedAt && <span>{new Date(asset.candidateObservedAt).toLocaleString(language === 'fa' ? 'fa-IR' : 'en-US')}</span>}
                       {asset.differencePercent !== null && <span>{asset.differencePercent.toFixed(2)}%</span>}
@@ -1143,7 +1183,7 @@ export function DashboardView() {
                                   </div>
                                 </div>
                                 <div className="text-end font-bold" dir="ltr">
-                                  <div className={isDark ? 'text-white' : 'text-[#3B2E13]'}>{formatPrice(source.price, currencyMode, language)}</div>
+                                  <div className={isDark ? 'text-white' : 'text-[#3B2E13]'}>{formatPrice(source.price, asset.currency, language)}</div>
                                   {source.difference_percent !== null && source.difference_percent !== undefined && (
                                     <div className="text-xs text-[#D4AF37]">{source.difference_percent.toFixed(2)}%</div>
                                   )}
@@ -1180,7 +1220,12 @@ export function DashboardView() {
                   </div>
                 </div>
 
-                <SourceCredits items={safeAttributions(currencyMode === 'usd' ? historyQuery?.data?.usd_attributions : historyQuery?.data?.toman_attributions)} language={language} kind="history" />
+                {chartData.length > 0 && chartCurrency !== asset.currency && (
+                  <p className="mb-2 text-xs text-muted-foreground">
+                    {language === 'fa' ? 'واحد نمودار' : 'Chart currency'} · {currencyLabel(chartCurrency)}
+                  </p>
+                )}
+                <SourceCredits items={safeAttributions(chartCurrency === 'usd' ? historyQuery?.data?.usd_attributions : historyQuery?.data?.toman_attributions)} language={language} kind="history" />
                 {showChartUnavailable ? (
                   <ChartUnavailableState
                     isDark={isDark}
@@ -1194,7 +1239,7 @@ export function DashboardView() {
                     <div
                       className="relative"
                     >
-                      <button
+                      {chartData.length > 0 && <button
                         type="button"
                         onClick={() => setFullscreenAsset(asset.id)}
                         className={`absolute right-2 top-2 z-10 flex h-11 w-11 items-center justify-center rounded-xl transition-colors active:scale-95 ${isDark ? 'bg-[#1A1A1A]/90 text-[#D4AF37] hover:bg-[#222222]' : 'bg-white/90 text-[#8A6B20] hover:bg-white'} backdrop-blur-sm`}
@@ -1202,16 +1247,16 @@ export function DashboardView() {
                         aria-label={language === 'fa' ? `نمایش نمودار ${asset.label.fa} در تمام صفحه` : `Show ${asset.label.en} chart in full screen`}
                       >
                         <Maximize2 size={16} />
-                      </button>
-                      {isLoading ? (
+                      </button>}
+                      {historyQuery?.isPending ? (
                         <div className={`h-[320px] min-h-[320px] w-full animate-pulse rounded-[1.5rem] sm:h-[400px] sm:min-h-[400px] ${isDark ? 'bg-white/5' : 'bg-black/5'}`} />
                       ) : (
                         <FinancialChart
-                          key={`${asset.id}:${currencyMode}:${assetTimeframe}`}
+                          key={`${asset.id}:${chartCurrency}:${assetTimeframe}`}
                           data={chartData}
                           color={chartColor}
                           isDark={isDark}
-                          currencyMode={currencyMode}
+                          currencyMode={chartCurrency}
                           language={language}
                           className={`h-[320px] min-h-[320px] rounded-[1.5rem] border p-2 backdrop-blur-md transition-colors sm:h-[400px] sm:min-h-[400px] ${
                         isDark 
@@ -1229,8 +1274,6 @@ export function DashboardView() {
         );
       })}</div>
 
-      <ReferenceRatesPanel />
-
       <Modal isOpen={isAlertModalOpen} onClose={() => setIsAlertModalOpen(false)} title={t.createAlert[language]} size="large" closeLabel={language === 'fa' ? 'بستن پنجره هشدار' : 'Close alert dialog'}>
         <div className="space-y-6 pt-4 max-h-[70vh] overflow-y-auto px-1">
           <div className="space-y-2">
@@ -1238,9 +1281,7 @@ export function DashboardView() {
               {t.alertFor[language]}
             </label>
             <div className={`flex items-center gap-3 rounded-[1.5rem] border p-3 ${isDark ? 'border-[#D4AF37]/20 bg-[#111111]' : 'border-[#D4AF37]/35 bg-[#FFF0CC]'}`}>
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#D4AF37] text-[#0A0A0A]">
-                <AssetIcon id={selectedAssetForAlert} className="h-10 w-10" />
-              </div>
+              <AssetIcon id={selectedAssetForAlert} className="size-10 shrink-0" />
               <span className={`font-bold ${isDark ? 'text-white' : 'text-[#3B2E13]'}`}>
                 {ASSET_LABELS[selectedAssetForAlert][language]}
               </span>
@@ -1249,7 +1290,7 @@ export function DashboardView() {
 
           <div className="space-y-2">
             <label className={`text-sm font-semibold ${isDark ? 'text-[#E2D3AA]' : 'text-[#6E5317]'}`}>
-              {t.targetPrice[language]} ({activeCurrencyLabel})
+              {t.targetPrice[language]} ({currencyLabel(alertCurrency)})
             </label>
             <Input
               type="number"
@@ -1388,13 +1429,13 @@ export function DashboardView() {
               }`}
               onClick={async () => {
                 const price = parseFloat(alertTargetPrice);
-                if (!price || isNaN(price)) return;
+                if (!Number.isFinite(price) || price <= 0) return;
                 setIsSavingAlert(true);
                 try {
                   await api.alerts.create({
                     asset: selectedAssetForAlert,
                     target_price: price,
-                    currency_mode: currencyMode,
+                    currency_mode: alertCurrency,
                     price_source_mode: alertPriceSourceMode,
                     condition: 'above',
                     notify_app: alertNotifyApp,
@@ -1430,20 +1471,23 @@ export function DashboardView() {
           const asset = orderedAssets.find(a => a.id === fullscreenAsset);
           if (!asset) return null;
           
-          const safeHistory = Array.isArray(asset.history) ? asset.history : [];
           const historyQuery = historyQueries[DEFAULT_ASSET_ORDER.indexOf(asset.id)];
           const historyError = historyQuery?.error instanceof Error ? historyQuery.error : null;
-          const chartData = toChartData(safeHistory, currencyMode);
+          const { data: chartData, currency: chartCurrency } = chartByAsset[asset.id];
+          const price = asset.currency === 'usd' ? asset.priceUsd : asset.priceToman;
           
           const chartColor = CHART_COLORS[asset.id][isDark ? 'dark' : 'light'];
           
           return (
             <div className="space-y-4">
               <div className={`text-center text-4xl font-bold ${isDark ? 'text-[#D4AF37]' : 'text-[#8A6B20]'}`}>
-                {formatPrice(currencyMode === 'usd' ? asset.priceUsd : asset.priceToman, currencyMode, language)}
+                {formatPrice(price, asset.currency, language)} {currencyLabel(asset.currency)}
               </div>
-              {typeof (currencyMode === 'usd' ? asset.priceUsd : asset.priceToman) === 'number' && <SourceCredits items={currencyMode === 'usd' ? asset.usdAttributions : asset.tomanAttributions} language={language} />}
-              <SourceCredits items={safeAttributions(currencyMode === 'usd' ? historyQuery?.data?.usd_attributions : historyQuery?.data?.toman_attributions)} language={language} kind="history" />
+              {typeof price === 'number' && <SourceCredits items={asset.currency === 'usd' ? asset.usdAttributions : asset.tomanAttributions} language={language} />}
+              {chartData.length > 0 && chartCurrency !== asset.currency && (
+                <p className="text-xs text-muted-foreground">{language === 'fa' ? 'واحد نمودار' : 'Chart currency'} · {currencyLabel(chartCurrency)}</p>
+              )}
+              <SourceCredits items={safeAttributions(chartCurrency === 'usd' ? historyQuery?.data?.usd_attributions : historyQuery?.data?.toman_attributions)} language={language} kind="history" />
               {historyQuery?.isPending ? (
                 <div className={`h-[60vh] animate-pulse rounded-2xl ${isDark ? 'bg-white/5' : 'bg-black/5'}`} />
               ) : chartData.length === 0 ? (
@@ -1460,7 +1504,7 @@ export function DashboardView() {
                   data={chartData}
                   color={chartColor}
                   isDark={isDark}
-                  currencyMode={currencyMode}
+                  currencyMode={chartCurrency}
                   language={language}
                   className={`h-[60vh] rounded-2xl border p-4 ${isDark ? 'border-white/5 bg-[#111111]/40' : 'border-black/5 bg-white/40'}`}
                 />

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
+from math import isfinite
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -11,6 +13,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..deps import get_current_user
 from ..models import AssistantChatMessage, AssistantChatSession, SecurityEvent, User
+from ..pricing import rights
 from ..pricing.compatibility import legacy_pricing_adapter
 from ..pricing.instruments import LEGACY_ASSET_MAPPING
 from ..security import rate_limit_hit
@@ -26,6 +29,7 @@ router = APIRouter(prefix="/api/insights", tags=["insights"])
 _RATE_LIMIT_WINDOW_SECONDS = 60
 _RATE_LIMIT_MAX_REQUESTS = 15
 _ASSET_IDS = {asset for asset, _currency in LEGACY_ASSET_MAPPING}
+_OPERATIONAL_STATUSES = {"live", "confirmed", "fresh_cache", "derived_fallback", "unpersisted"}
 
 
 def _enforce_rate_limit(user_id: int) -> None:
@@ -51,6 +55,7 @@ class AnalyzeRequest(BaseModel):
 class AnalyzeResponse(BaseModel):
     asset: str
     analysis: str
+    mode: Literal["local", "provider"] = "provider"
 
 
 class ChatMessage(BaseModel):
@@ -125,6 +130,45 @@ def _make_title(text: str) -> str:
     return clean[:80] or "New chat"
 
 
+def _positive_price(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value) and value > 0
+
+
+def _operational_price(snapshot: dict, currency: str) -> bool:
+    return (snapshot.get(f"{currency}_status") in _OPERATIONAL_STATUSES
+            and _positive_price(snapshot.get(f"price_{currency}")))
+
+
+def _local_analysis(snapshot: dict, history: dict, language: str) -> str:
+    fa = language == "fa"
+    lines = []
+    for currency, unit in (("usd", "دلار" if fa else "USD"), ("toman", "تومان" if fa else "TMN")):
+        values = [point.get(f"value_{currency}") for point in history.get("points", [])]
+        values = [value for value in values if _positive_price(value)]
+        current = _operational_price(snapshot, currency)
+        if not current and not values:
+            continue
+        descriptor = snapshot.get(f"unit_{currency}") or {}
+        weight = descriptor.get("weight_unit") if isinstance(descriptor, dict) else None
+        if weight and weight != "unit":
+            unit = f"{unit} / {weight}"
+        if current:
+            lines.append(f"{snapshot[f'price_{currency}']:,.10g} {unit}")
+        else:
+            archived = "آخرین مقدار آرشیو در بازهٔ ۳۰ روز" if fa else "Last archived value in the 30-day window"
+            lines.append(f"{archived} · {values[-1]:,.10g} {unit}")
+        if len(values) >= 2:
+            change = (values[-1] / values[0] - 1) * 100
+            lines.append(
+                f"تغییر از نخستین تا آخرین نقطهٔ موجود در بازهٔ ۳۰ روز: {change:+.2f}٪"
+                if fa else f"Change from the first to the last available point in the 30-day window: {change:+.2f}%"
+            )
+        else:
+            lines.append("دادهٔ کافی برای سنجش روند در این واحد وجود ندارد." if fa
+                         else "There are too few history points to measure change in this currency.")
+    return "\n".join(lines)
+
+
 @router.post("/analyze", response_model=AnalyzeResponse)
 async def analyze_chart(
     payload: AnalyzeRequest,
@@ -137,6 +181,7 @@ async def analyze_chart(
             status_code=status.HTTP_404_NOT_FOUND, detail="Unknown asset"
         )
 
+    revision = rights.revision()
     try:
         prices = await legacy_pricing_adapter.get_prices()
     except Exception as exc:
@@ -154,36 +199,36 @@ async def analyze_chart(
             status_code=status.HTTP_404_NOT_FOUND, detail="No data for this asset"
         )
 
-    operational = {"live", "confirmed", "fresh_cache", "derived_fallback", "unpersisted"}
-    if not (
-        str(snapshot.get("usd_status", "")).lower() in operational
-        or str(snapshot.get("toman_status", "")).lower() in operational
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Verified market data is not available for analysis",
-        )
-
     try:
-        history = await legacy_pricing_adapter.get_history(payload.asset, "30d")
-        snapshot["history"] = history["points"]
-        snapshot["history_status"] = history["status"]
+        async with asyncio.timeout(5):
+            history = await legacy_pricing_adapter.get_history(payload.asset, "30d")
     except Exception:
-        snapshot["history"] = []
-        snapshot["history_status"] = "unavailable"
+        history = {"points": [], "status": "unavailable"}
+
+    if rights.enforced() and (revision != rights.revision() or prices.get("rights_revision") != revision
+                             or history.get("rights_revision", revision) != revision):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Source permissions changed. Please try again.")
+
+    local = _local_analysis(snapshot, history, payload.language)
+    if not local:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="Verified market data is not available for analysis")
+    if (rights.enforced() or not insight_engine.is_configured()
+            or not any(_operational_price(snapshot, leg) for leg in ("usd", "toman"))):
+        return AnalyzeResponse(asset=payload.asset, analysis=local, mode="local")
 
     try:
-        analysis = await insight_engine.analyze_chart(
-            payload.asset, snapshot, payload.language, str(current_user.id)
-        )
+        async with asyncio.timeout(30):
+            analysis = await insight_engine.analyze_chart(
+                payload.asset, {**snapshot, "history": history["points"], "history_status": history["status"]},
+                payload.language, str(current_user.id)
+            )
     except InsightQuotaExceeded as exc:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)
         ) from exc
-    except InsightUnavailableError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
-        ) from exc
+    except (InsightUnavailableError, TimeoutError):
+        return AnalyzeResponse(asset=payload.asset, analysis=local, mode="local")
 
     return AnalyzeResponse(asset=payload.asset, analysis=analysis)
 
@@ -207,14 +252,17 @@ async def chat(
                                                     "processing_consent": True}))
     db.commit()
     try:
-        reply = await insight_engine.chat(messages, payload.language, str(current_user.id))
+        async with asyncio.timeout(30):
+            reply = await insight_engine.chat(messages, payload.language, str(current_user.id))
     except InsightQuotaExceeded as exc:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)
         ) from exc
-    except InsightUnavailableError as exc:
+    except (InsightUnavailableError, TimeoutError) as exc:
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="دستیار فعلاً در دسترس نیست. کمی بعد دوباره تلاش کنید." if payload.language == "fa"
+            else "The assistant is temporarily unavailable. Please try again shortly.",
         ) from exc
 
     if session is None:

@@ -152,13 +152,9 @@ async function refreshSession(): Promise<boolean> {
 }
 
 apiInstance.interceptors.response.use(
-  (response) => {
-    window.dispatchEvent(new CustomEvent('api-error-clear', {
-      detail: { key: response.config.url || 'unknown' }
-    }));
-    return response;
-  },
+  (response) => response,
   async (error) => {
+    if (axios.isCancel(error)) throw error;
     const requestConfig = error.config as (typeof error.config & { _sessionRetry?: boolean }) | undefined;
     const requestUrl = String(requestConfig?.url || '');
     const publicAuthRequest = /auth\/(signin|signup|refresh|forgot-password|reset-password|signout)/.test(requestUrl);
@@ -184,9 +180,6 @@ apiInstance.interceptors.response.use(
         // Keep default message if parsing fails
       }
     }
-    window.dispatchEvent(new CustomEvent('api-error', {
-      detail: { key: error.config?.url || 'unknown', message }
-    }));
     throw new Error(message);
   }
 );
@@ -294,12 +287,12 @@ export const api = {
     async analyze(asset: string, language: 'fa' | 'en', signal?: AbortSignal): Promise<AnalyzeResponse> {
       if (rightsArePending()) throw new Error('Source permission is being checked; retry shortly');
       const epoch = currentRightsEpoch();
-      const { data } = await apiInstance.post<AnalyzeResponse>('insights/analyze', { asset, language }, { signal });
+      const { data } = await apiInstance.post<AnalyzeResponse>('insights/analyze', { asset, language }, { signal, timeout: 55_000 });
       if (epoch !== currentRightsEpoch()) throw new Error('Source permission changed; request fresh analysis');
       return data;
     },
     async chat(messages: ChatMessage[], language: 'fa' | 'en', session_id: number | null | undefined, consent: { processing_consent: boolean; policy_version: string }): Promise<ChatResponse> {
-      const { data } = await apiInstance.post<ChatResponse>('insights/chat', { messages, language, session_id, ...consent });
+      const { data } = await apiInstance.post<ChatResponse>('insights/chat', { messages, language, session_id, ...consent }, { timeout: 40_000 });
       return data;
     },
     async listSessions(): Promise<ChatSessionSummary[]> {
@@ -419,6 +412,7 @@ export const api = {
 export type AnalyzeResponse = {
   asset: string;
   analysis: string;
+  mode?: 'local' | 'provider';
 };
 
 export type ChatMessage = {
@@ -817,6 +811,7 @@ export const getPriceHistory = async (
     params: { timeframe, ...(revision ? { rights_revision: revision } : {}) },
     signal,
   });
+  if (!data || !Array.isArray(data.points)) throw new Error('Price history response is incomplete');
   if (epoch !== currentRightsEpoch()) throw new Error('Source permission changed; request fresh history');
   if (data.rights_revision && data.rights_revision !== revision) {
     acceptRightsRevision(data.rights_revision, 'http', epoch);
