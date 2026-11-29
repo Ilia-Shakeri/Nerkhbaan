@@ -40,7 +40,8 @@ function response(revision: string, timeframe = '30d', available = true, ageSeco
 
 async function fixture(page: Page, language: 'fa' | 'en' = 'en') {
   const state = { revision: 'reference-first', available: true, ageSeconds: 2225, requests: [] as string[],
-    gate: undefined as Promise<void> | undefined, gateRange: '1y', lateDone: false };
+    gate: undefined as Promise<void> | undefined, gateRange: '1y', lateDone: false, direct: false,
+    analyses: [] as Array<{ asset: string; prefer_usd?: boolean }> };
   await page.addInitScript(({ language }) => {
     localStorage.setItem('language', language); localStorage.setItem('currencyMode', 'usd');
     sessionStorage.setItem('splash-shown', 'true');
@@ -50,7 +51,17 @@ async function fixture(page: Page, language: 'fa' | 'en' = 'en') {
   await page.route('**/api/**', async route => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/auth/me')) return route.fulfill({ json: { id: 1, username: 'reference_fixture', must_change_password: false } });
-    if (url.pathname === '/api/prices') return route.fulfill({ json: { rights_revision: state.revision, source: {}, assets: [] } });
+    if (url.pathname === '/api/prices') return route.fulfill({ json: { rights_revision: state.revision, source: {},
+      assets: [['btc', 'Bitcoin', 'بیت‌کوین'], ['usdt', 'Tether', 'تتر']].map(([asset, label_en, label_fa]) => ({
+        asset, label_en, label_fa, history: [], price_usd: state.direct ? 79500 : null,
+        usd_status: state.direct ? 'live' : 'unavailable', price_toman: 250000, toman_status: 'live',
+      })) } });
+    if (url.pathname === '/api/insights/analyze') {
+      const body = route.request().postDataJSON();
+      state.analyses.push(body);
+      return route.fulfill({ json: { asset: body.asset, analysis: 'Reference result', mode: 'local',
+        price_basis: 'iran_usd_reference', attributions: [credit] } });
+    }
     if (url.pathname === '/api/prices/references') {
       const timeframe = url.searchParams.get('timeframe') ?? '30d';
       state.requests.push(timeframe);
@@ -66,6 +77,58 @@ async function fixture(page: Page, language: 'fa' | 'en' = 'en') {
   });
   return state;
 }
+
+test('USD dashboard and analysis label the reference for both crypto assets', async ({ page }) => {
+  const state = await fixture(page);
+  await page.goto('/');
+  for (const [asset, price] of [['btc', '80,000'], ['usdt', '0.9987']]) {
+    const card = page.locator(`[data-market-card="${asset}"]`);
+    await expect(card.locator('[data-usd-reference-quote]')).toContainText(price);
+    await expect(card.locator('[data-usd-reference-quote]')).toContainText('Delayed reference');
+    await expect(card.locator('[data-usd-reference-chart]')).toContainText('Iranian USD reference chart');
+    await expect(card.locator('[data-chart-interactive] canvas').first()).toBeVisible();
+    await expect(card.locator('[data-chart-interactive] tbody')).toContainText(price);
+  }
+  expect(state.requests).toEqual(['7d']);
+  const tether = page.locator('[data-market-card="usdt"]');
+  await tether.getByRole('button', { name: 'Show Tether chart in full screen' }).click();
+  await expect(page.getByRole('dialog').locator('[data-usd-reference-chart]')).toBeVisible();
+  await page.getByRole('button', { name: 'Close full-screen chart' }).click();
+  await tether.getByRole('button', { name: 'Create an alert for Tether' }).click();
+  await expect(page.getByRole('dialog')).toContainText(/Target.*Toman/);
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'Smart Analysis' }).click();
+  await expect(page.getByRole('heading', { name: 'Smart Analysis', exact: true })).toBeVisible();
+  for (const [asset, label] of [['btc', 'Bitcoin'], ['usdt', 'Tether']]) {
+    await page.getByRole('button', { name: new RegExp(label) }).click();
+    await expect(page.getByText('Iranian USD reference analysis')).toBeVisible();
+    await expect(page.getByRole('link', { name: credit.label })).toHaveAttribute('href', credit.url);
+    expect(state.analyses.at(-1)).toMatchObject({ asset, prefer_usd: true });
+  }
+  await page.getByRole('button', { name: 'TMN', exact: true }).click();
+  await expect(page.getByText('Iranian USD reference analysis')).toHaveCount(0);
+});
+
+test('direct USD suppresses the dashboard fallback', async ({ page }) => {
+  const state = await fixture(page);
+  state.direct = true;
+  await page.goto('/');
+  await expect(page.locator('[data-market-card="btc"]')).toContainText('79,500');
+  await expect(page.locator('[data-usd-reference-quote]')).toHaveCount(0);
+  expect(state.requests).toEqual([]);
+});
+
+test('expired USD reference keeps the available daily chart and hides the current quote', async ({ page }) => {
+  const state = await fixture(page);
+  state.ageSeconds = 86401;
+  await page.goto('/');
+  for (const asset of ['btc', 'usdt']) {
+    const card = page.locator(`[data-market-card="${asset}"]`);
+    await expect(card.locator('[data-usd-reference-chart]')).toBeVisible();
+    await expect(card.locator('[data-usd-reference-quote]')).toHaveCount(0);
+    await expect(card.getByText('Available currency', { exact: true })).toBeVisible();
+  }
+});
 
 for (const language of ['en', 'fa'] as const) {
   test(`Iranian references keep their method, delayed clock and published daily gaps (${language})`, async ({ page }, testInfo) => {

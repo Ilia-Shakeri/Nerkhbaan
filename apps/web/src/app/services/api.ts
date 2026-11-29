@@ -284,10 +284,12 @@ export const api = {
     },
   },
   insights: {
-    async analyze(asset: string, language: 'fa' | 'en', signal?: AbortSignal): Promise<AnalyzeResponse> {
+    async analyze(asset: string, language: 'fa' | 'en', signal?: AbortSignal, preferUsd = false): Promise<AnalyzeResponse> {
       if (rightsArePending()) throw new Error('Source permission is being checked; retry shortly');
       const epoch = currentRightsEpoch();
-      const { data } = await apiInstance.post<AnalyzeResponse>('insights/analyze', { asset, language }, { signal, timeout: 55_000 });
+      const { data } = await apiInstance.post<AnalyzeResponse>('insights/analyze', {
+        asset, language, ...(preferUsd ? { prefer_usd: true } : {}),
+      }, { signal, timeout: 55_000 });
       if (epoch !== currentRightsEpoch()) throw new Error('Source permission changed; request fresh analysis');
       return data;
     },
@@ -413,6 +415,8 @@ export type AnalyzeResponse = {
   asset: string;
   analysis: string;
   mode?: 'local' | 'provider';
+  price_basis?: 'iran_usd_reference';
+  attributions?: SourceAttribution[];
 };
 
 export type ChatMessage = {
@@ -726,7 +730,7 @@ export type PricesResponse = {
 
 export type PriceTimeframe = '1h' | '24h' | '7d' | '30d' | '1y';
 
-export type ReferenceTimeframe = '30d' | '1y';
+export type ReferenceTimeframe = PriceTimeframe;
 export type ReferenceStatus = 'fresh_reference' | 'delayed_reference' | 'unavailable_reference';
 export type ReferenceIdentity = {
   instrument_id: 'GOLD_24K_REFERENCE_TOMAN_GRAM' | 'BTC_USD_IRAN_REFERENCE' | 'USDT_USD_IRAN_REFERENCE';
@@ -769,6 +773,7 @@ export type ReferenceRatesResponse = {
 export const queryKeys = {
   prices: ['prices'] as const,
   priceHistory: (asset: string, timeframe: PriceTimeframe, revision = currentRightsRevision()) => ['prices', asset, 'history', timeframe, revision] as const,
+  referenceRates: (timeframe: ReferenceTimeframe, revision = currentRightsRevision()) => ['prices', 'references', timeframe, revision] as const,
   alerts: ['alerts'] as const,
   profile: ['profile'] as const,
   analysis: (asset: string, language: 'fa' | 'en') => ['insights', 'analysis', asset, language] as const,

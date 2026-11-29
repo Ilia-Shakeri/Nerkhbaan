@@ -50,6 +50,7 @@ _REFERENCES = (
                (("tether", "USDT_TOMAN"), ("dollar", "USD_TOMAN"))),
 )
 REFERENCE_IDS = tuple(reference.instrument_id for reference in _REFERENCES)
+USD_REFERENCE_BY_ASSET = {"btc": "BTC_USD_IRAN_REFERENCE", "usdt": "USDT_USD_IRAN_REFERENCE"}
 
 
 def _utc(value: datetime) -> datetime:

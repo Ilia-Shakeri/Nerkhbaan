@@ -199,6 +199,47 @@ class AnalyzeChartRouteTests(unittest.TestCase):
                 self.history.assert_awaited_with(asset, "30d")
         self.remote.assert_not_awaited()
 
+    def test_requested_usd_uses_reference_while_preserving_source_and_tether_precision(self):
+        references = {
+            "rights_revision": "allowed-current",
+            "attributions": [{"label": "Nerkhsanj", "url": "https://nerkh.jahankhahan.shop/developers"}],
+            "references": [
+                {"instrument_id": reference_id,
+                 "current": {"status": "delayed_reference", "price": price,
+                             "source_date": "1405/09/08", "source_time": "14:37"},
+                 "history": [{"price": price / 1.25, "source_date": "1405/09/02"},
+                             {"price": price, "source_date": "1405/09/06"}]}
+                for reference_id, price in [("BTC_USD_IRAN_REFERENCE", 81_000), ("USDT_USD_IRAN_REFERENCE", 0.9987)]
+            ],
+        }
+        with patch.object(routes.iranian_reference_service, "get", return_value=references) as get:
+            for asset, amount in [("btc", "81,000"), ("usdt", "0.9987")]:
+                reply = self.client.post("/api/insights/analyze", json={"asset": asset, "language": "en", "prefer_usd": True})
+                self.assertEqual(reply.status_code, 200)
+                data = reply.json()
+                self.assertEqual(data["price_basis"], "iran_usd_reference")
+                self.assertEqual(data["attributions"], references["attributions"])
+                self.assertIn(f"Delayed reference · {amount} USD", data["analysis"])
+                self.assertIn("14:37 (Tehran)", data["analysis"])
+                self.assertIn("+25.00%", data["analysis"])
+            get.assert_awaited_with("30d")
+            references["references"][1]["current"].update(status="unavailable_reference", price=None)
+            reply = self.client.post("/api/insights/analyze", json={"asset": "usdt", "language": "en", "prefer_usd": True})
+            self.assertIn("Last archived reference value · 0.9987 USD", reply.json()["analysis"])
+            references["rights_revision"] = "withdrawn"
+            self.assertEqual(self.client.post("/api/insights/analyze", json={"asset": "btc", "prefer_usd": True}).status_code, 409)
+        self.history.assert_not_awaited()
+        self.remote.assert_not_awaited()
+
+    def test_operational_usd_takes_precedence_without_querying_reference(self):
+        self.prices.return_value["assets"][2].update(usd_status="live", price_usd=79000)
+        with patch.object(routes.iranian_reference_service, "get") as get:
+            reply = self.client.post("/api/insights/analyze", json={"asset": "btc", "language": "en", "prefer_usd": True})
+            self.assertEqual(reply.status_code, 200)
+            self.assertIn("79,000 USD", reply.json()["analysis"])
+            self.assertNotIn("price_basis", reply.json())
+            get.assert_not_awaited()
+
     def test_mismatched_history_permission_returns_conflict(self):
         self.history.return_value["rights_revision"] = "withdrawn"
         reply = self.client.post("/api/insights/analyze", json={"asset": "gold"})

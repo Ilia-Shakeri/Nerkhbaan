@@ -6,12 +6,12 @@ import { Sparkles, Loader2, RefreshCw, AlertCircle } from 'lucide-react';
 import { Card } from '@nerkhbaan/ui/app/components/ui/card';
 import { Button } from '@nerkhbaan/ui/app/components/ui/button';
 import { useAppContext } from '../context/AppContext';
-import { api, getPrices, type PriceAsset } from '../services/api';
-import { currentRightsEpoch, PRICING_RIGHTS_EVENT } from '../services/price-stream';
+import { api, getPrices, type AnalyzeResponse, type PriceAsset } from '../services/api';
+import { currentRightsEpoch, PRICING_RIGHTS_EVENT, safeAttributions } from '../services/price-stream';
 import { subscribePricesConnection } from '../services/prices-connection';
 
 export function ChartAnalysisView() {
-  const { language, theme } = useAppContext();
+  const { language, theme, currencyMode } = useAppContext();
   const isDark = theme === 'dark';
 
   const [assets, setAssets] = useState<PriceAsset[]>([]);
@@ -19,8 +19,7 @@ export function ChartAnalysisView() {
   const [assetsLoadFailed, setAssetsLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [selectedAsset, setSelectedAsset] = useState<string | null>(null);
-  const [analysis, setAnalysis] = useState('');
-  const [analysisMode, setAnalysisMode] = useState<'local' | 'provider'>();
+  const [analysis, setAnalysis] = useState<AnalyzeResponse | null>(null);
   const [analysisError, setAnalysisError] = useState('');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const analysisGeneration = useRef(0);
@@ -30,7 +29,7 @@ export function ChartAnalysisView() {
     const changed = () => {
       analysisGeneration.current += 1;
       analysisRequest.current?.abort();
-      setAnalysis('');
+      setAnalysis(null);
       setAnalysisError('');
       setSelectedAsset(null);
       setIsAnalyzing(false);
@@ -46,6 +45,15 @@ export function ChartAnalysisView() {
       analysisRequest.current?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    analysisGeneration.current += 1;
+    analysisRequest.current?.abort();
+    setAnalysis(null);
+    setAnalysisError('');
+    setSelectedAsset(null);
+    setIsAnalyzing(false);
+  }, [currencyMode]);
 
   const t = {
     title: { fa: 'تحلیل هوشمند', en: 'Smart Analysis' },
@@ -94,13 +102,13 @@ export function ChartAnalysisView() {
     const current = () => generation === analysisGeneration.current && epoch === currentRightsEpoch();
     setSelectedAsset(asset);
     setIsAnalyzing(true);
-    setAnalysis('');
+    setAnalysis(null);
     setAnalysisError('');
     try {
-      const result = await api.insights.analyze(asset, language, controller.signal);
+      const result = await api.insights.analyze(asset, language, controller.signal,
+        currencyMode === 'usd' && (asset === 'btc' || asset === 'usdt'));
       if (current()) {
-        setAnalysis(result.analysis);
-        setAnalysisMode(result.mode);
+        setAnalysis(result);
       }
     } catch (error) {
       if (current()) {
@@ -190,12 +198,16 @@ export function ChartAnalysisView() {
           ) : analysis ? (
             <>
               <div className="flex-1 overflow-y-auto">
-                {analysisMode === 'local' && <p className="mb-3 text-xs text-muted-foreground">
-                  {language === 'fa' ? 'خلاصهٔ محاسباتی از دادهٔ نرخ‌بان' : 'Summary calculated from Nerkhbaan data'}
+                {analysis.mode === 'local' && <p className="mb-3 text-xs text-muted-foreground">
+                  {analysis.price_basis === 'iran_usd_reference'
+                    ? (language === 'fa' ? 'تحلیل نرخ دلاری مرجع ایران' : 'Iranian USD reference analysis')
+                    : (language === 'fa' ? 'خلاصهٔ محاسباتی از دادهٔ نرخ‌بان' : 'Summary calculated from Nerkhbaan data')}
                 </p>}
                 <p className={`whitespace-pre-wrap leading-8 text-sm ${isDark ? 'text-[#E2D3AA]' : 'text-[#4A3913]'}`}>
-                  {analysis}
+                  {analysis.analysis}
                 </p>
+                {safeAttributions(analysis.attributions).map(source => <a key={source.url} className="mt-3 inline-block text-xs underline"
+                  href={source.url} target="_blank" rel="noreferrer">{source.label}</a>)}
               </div>
               {selectedAsset && (
                 <div className="pt-4">

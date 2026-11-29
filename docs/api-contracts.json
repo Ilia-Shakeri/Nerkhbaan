@@ -6950,6 +6950,11 @@
             ],
             "title": "Language",
             "default": "fa"
+          },
+          "prefer_usd": {
+            "type": "boolean",
+            "title": "Prefer Usd",
+            "default": false
           }
         },
         "type": "object",
@@ -6976,6 +6981,35 @@
             ],
             "title": "Mode",
             "default": "provider"
+          },
+          "price_basis": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "iran_usd_reference"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Basis"
+          },
+          "attributions": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attributions"
           }
         },
         "type": "object",

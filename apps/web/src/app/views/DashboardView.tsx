@@ -21,6 +21,7 @@ import {
   formatPrice,
   getPriceHistory,
   getPrices,
+  getReferenceRates,
   queryKeys,
   type CurrencyMode,
   type InstrumentSourcesResponse,
@@ -29,6 +30,7 @@ import {
   type PricesResponse,
   type PriceTimeframe,
   type PriceSourceMode,
+  type ReferenceRateItem,
   type SourceAttribution,
 } from '../services/api';
 
@@ -78,6 +80,8 @@ type AssetCard = {
 
 const CHART_ORDER_STORAGE_KEY = 'dashboard-chart-order-v3';
 const DEFAULT_ASSET_ORDER: AssetId[] = ['gold', 'silver', 'usdt', 'btc'];
+const USD_REFERENCE_ASSETS = { btc: 'BTC_USD_IRAN_REFERENCE', usdt: 'USDT_USD_IRAN_REFERENCE' } as const;
+const REFERENCE_ASSETS = ['btc', 'usdt'] as const;
 const TIMEFRAMES: PriceTimeframe[] = ['1h', '24h', '7d', '30d', '1y'];
 const DEFAULT_TIMEFRAMES: Record<AssetId, PriceTimeframe> = {
   gold: '7d',
@@ -177,6 +181,42 @@ const normalizeStatus = (value: unknown): OperationalPriceStatus => {
 };
 
 const otherCurrency = (mode: CurrencyMode): CurrencyMode => mode === 'usd' ? 'toman' : 'usd';
+
+function hasCurrentUsd(asset: PriceAsset | undefined) {
+  const price = asset?.price_usd;
+  return typeof price === 'number' && Number.isFinite(price) && price > 0 &&
+    ['live', 'confirmed', 'fresh_cache', 'derived_fallback', 'unpersisted'].includes(asset?.usd_status ?? '');
+}
+
+function currentReference(item: ReferenceRateItem, checkedAt: string, now: number) {
+  const { current } = item;
+  const check = Date.parse(checkedAt);
+  const age = current.age_seconds === null ? NaN : current.age_seconds + Math.max(0, (now - check) / 1000);
+  if (current.status === 'unavailable_reference' || !Number.isFinite(age) || age > current.maximum_reference_age_seconds ||
+      typeof current.price !== 'number' || !Number.isFinite(current.price) || current.price <= 0) return null;
+  return { current, delayed: current.status === 'delayed_reference' || age > current.freshness_limit_seconds };
+}
+
+const referencePriceFormat = (language: 'fa' | 'en') => new Intl.NumberFormat(language === 'fa' ? 'fa-IR' : 'en-US', {
+  maximumSignificantDigits: 10,
+});
+
+function ReferenceQuote({ quote, language }: { quote: NonNullable<ReturnType<typeof currentReference>>; language: 'fa' | 'en' }) {
+  const { current, delayed } = quote;
+  const fa = language === 'fa';
+  return <div className="mb-5 space-y-2" data-usd-reference-quote>
+    <p className="text-xs font-semibold text-muted-foreground">{fa ? 'نرخ دلاری مرجع ایران' : 'Iranian USD reference'}</p>
+    <p className="text-4xl font-bold tabular-nums" dir="ltr">
+      {referencePriceFormat(language).format(current.price!)} <span className="text-sm">USD</span>
+    </p>
+    <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      <span>{delayed ? (fa ? 'مرجع با تأخیر' : 'Delayed reference') : (fa ? 'مرجع تازه' : 'Fresh reference')}</span>
+      <time dateTime={current.observed_at ?? undefined} dir="ltr">{current.source_date} {current.source_time}</time>
+      <span>{fa ? 'به وقت تهران · نسبت قیمت تومانی دارایی به دلار/تومان' : 'Tehran time · asset in toman divided by USD in toman'}</span>
+    </p>
+    <SourceCredits items={safeAttributions([current.attribution])} language={language} />
+  </div>;
+}
 
 function priceCurrency(asset: PriceAsset | undefined, preferred: CurrencyMode): CurrencyMode {
   const hasPrice = (mode: CurrencyMode) => {
@@ -359,6 +399,7 @@ function FinancialChart({
   color,
   isDark,
   currencyMode,
+  reference = false,
   language,
   className = 'h-[320px] min-h-[320px] sm:h-[400px] sm:min-h-[400px]',
 }: {
@@ -366,6 +407,7 @@ function FinancialChart({
   color: string;
   isDark: boolean;
   currencyMode: CurrencyMode;
+  reference?: boolean;
   language: 'fa' | 'en';
   className?: string;
 }) {
@@ -378,6 +420,10 @@ function FinancialChart({
   const [crosshairPoint, setCrosshairPoint] = useState<{ value: number; time: Time; info?: HistoryTimeInfo } | null>(null);
   const descriptionId = useId();
   const tableId = useId();
+  const chartPrice = useMemo(() => {
+    const formatter = referencePriceFormat(language);
+    return (value: number | null) => reference && value !== null ? formatter.format(value) : formatPrice(value, currencyMode, language);
+  }, [currencyMode, language, reference]);
   const values = data.map((point) => point.value).filter(Number.isFinite);
   const latestPoint = data.length ? data[data.length - 1] : undefined;
   const minimum = values.length ? Math.min(...values) : null;
@@ -391,8 +437,8 @@ function FinancialChart({
   };
   const chartDescription = data.length
     ? language === 'fa'
-      ? `نمودار دارای ${data.length} نقطه است. آخرین مقدار ${formatPrice(latestPoint?.value ?? null, currencyMode, language)}، کمینه ${formatPrice(minimum, currencyMode, language)} و بیشینه ${formatPrice(maximum, currencyMode, language)} است.`
-      : `Chart with ${data.length} points. Latest ${formatPrice(latestPoint?.value ?? null, currencyMode, language)}, minimum ${formatPrice(minimum, currencyMode, language)}, and maximum ${formatPrice(maximum, currencyMode, language)}.`
+      ? `نمودار دارای ${data.length} نقطه است. آخرین مقدار ${chartPrice(latestPoint?.value ?? null)}، کمینه ${chartPrice(minimum)} و بیشینه ${chartPrice(maximum)} است.`
+      : `Chart with ${data.length} points. Latest ${chartPrice(latestPoint?.value ?? null)}, minimum ${chartPrice(minimum)}, and maximum ${chartPrice(maximum)}.`
     : language === 'fa' ? 'نمودار داده‌ای ندارد.' : 'The chart has no data.';
 
   useEffect(() => {
@@ -437,7 +483,7 @@ function FinancialChart({
       handleScroll: true,
       localization: {
         locale: language === 'fa' ? 'fa-IR' : 'en-US',
-        priceFormatter: (value: number) => formatPrice(value, currencyMode, language),
+        priceFormatter: chartPrice,
         timeFormatter: (time: Time) => formatChartDateTime(time, language, timeInfoAt(time)),
       },
     });
@@ -448,6 +494,7 @@ function FinancialChart({
       lastValueVisible: true,
       crosshairMarkerVisible: true,
       crosshairMarkerRadius: 5,
+      ...(reference ? { priceFormat: { type: 'custom', minMove: 0.000001, formatter: chartPrice } } : {}),
     });
 
     chart.subscribeCrosshairMove((event) => {
@@ -473,7 +520,7 @@ function FinancialChart({
       chartRef.current = null;
       seriesRef.current = null;
     };
-  }, [color, currencyMode, isDark, language]);
+  }, [chartPrice, color, isDark, language, reference]);
 
   useEffect(() => {
     setCrosshairPoint(null);
@@ -484,7 +531,7 @@ function FinancialChart({
       chartRef.current?.timeScale().fitContent();
       fittedRef.current = true;
     }
-  }, [data, dailyOnly, color, currencyMode, isDark, language]);
+  }, [data, dailyOnly, chartPrice, color, isDark, language, reference]);
 
   return (
     <div className={`relative w-full ${className}`} dir="ltr" data-chart-interactive="true">
@@ -498,7 +545,7 @@ function FinancialChart({
         <div className={`pointer-events-none absolute start-3 top-3 z-10 rounded-lg border px-2 py-1 text-xs font-bold backdrop-blur ${
           isDark ? 'border-white/10 bg-black/75 text-white' : 'border-black/10 bg-white/85 text-[#3B2E13]'
         }`}>
-          <div>{formatPrice(crosshairPoint.value, currencyMode, language)}</div>
+          <div>{chartPrice(crosshairPoint.value)}</div>
           <div className={`mt-0.5 text-xs font-medium ${isDark ? 'text-[#CDBB8C]' : 'text-[#7A5E24]'}`}>
             {formatChartDateTime(crosshairPoint.time, language, crosshairPoint.info)}
           </div>
@@ -509,7 +556,7 @@ function FinancialChart({
         <thead><tr><th>{language === 'fa' ? 'زمان' : 'Time'}</th><th>{language === 'fa' ? 'قیمت' : 'Price'}</th></tr></thead>
         <tbody>
           {data.slice(-20).map((point) => (
-            <tr key={String(point.time)}><td>{formatChartDateTime(point.time, language, point.customValues?.history_time as HistoryTimeInfo | undefined)}</td><td>{formatPrice(point.value, currencyMode, language)}</td></tr>
+            <tr key={String(point.time)}><td>{formatChartDateTime(point.time, language, point.customValues?.history_time as HistoryTimeInfo | undefined)}</td><td>{chartPrice(point.value)}</td></tr>
           ))}
         </tbody>
       </table>
@@ -599,6 +646,36 @@ export function DashboardView() {
       };
     }),
   });
+
+  const referenceAssets = currencyMode === 'usd' && !rightsPending && rightsRevision && pricesQuery.data
+    ? REFERENCE_ASSETS.filter(id => !hasCurrentUsd(pricesQuery.data?.assets.find(asset => asset.asset === id))) : [];
+  const referencePeriods = [...new Set(referenceAssets.map(id => timeframeByAsset[id]))];
+  const referenceQueries = useQueries({
+    queries: referencePeriods.map(timeframe => ({
+      queryKey: queryKeys.referenceRates(timeframe, rightsRevision),
+      queryFn: ({ signal }: { signal: AbortSignal }) => getReferenceRates(timeframe, signal),
+      staleTime: 60_000,
+      refetchInterval: 60_000,
+      refetchIntervalInBackground: false,
+    })),
+  });
+  const [referenceNow, setReferenceNow] = useState(Date.now);
+  useEffect(() => {
+    if (!referencePeriods.length) return;
+    const tick = () => setReferenceNow(Date.now());
+    tick();
+    const timer = window.setInterval(tick, 15_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
+  }, [referencePeriods.length]);
+  const [btcReference, usdtReference] = REFERENCE_ASSETS.map(id => referenceAssets.includes(id)
+    ? referenceQueries[referencePeriods.indexOf(timeframeByAsset[id])]?.data : undefined);
+  const references = useMemo(() => new Map(REFERENCE_ASSETS.flatMap((id, index) => {
+    const data = index === 0 ? btcReference : usdtReference;
+    const item = data?.references.find(row => row.instrument_id === USD_REFERENCE_ASSETS[id]);
+    return item && data?.rights_revision === rightsRevision && data.timeframe === timeframeByAsset[id]
+      ? [[id as AssetId, { item, checkedAt: data.checked_at }] as const] : [];
+  })), [btcReference, usdtReference, timeframeByAsset, rightsRevision]);
 
   useEffect(() => {
     const mergeMessage = (message: unknown): void => {
@@ -747,12 +824,17 @@ export function DashboardView() {
   }, [assetOrder, historyByAsset, pricesData, currencyMode]);
 
   const chartByAsset = useMemo(() => Object.fromEntries(orderedAssets.map(asset => {
+    const ref = references.get(asset.id)?.item;
+    const referenceData = ref ? toChartData(ref.history.map(point => ({
+      timestamp: point.timestamp, value_usd: point.price, value_toman: null, time_info_usd: point,
+    })), 'usd') : [];
+    if (referenceData.length) return [asset.id, { data: referenceData, currency: 'usd', reference: true }];
     const preferred = toChartData(asset.history, asset.currency);
-    if (preferred.length) return [asset.id, { data: preferred, currency: asset.currency }];
+    if (preferred.length) return [asset.id, { data: preferred, currency: asset.currency, reference: false }];
     const alternate = otherCurrency(asset.currency);
     const data = toChartData(asset.history, alternate);
-    return [asset.id, { data, currency: data.length ? alternate : asset.currency }];
-  })) as Record<AssetId, { data: LineData<UTCTimestamp>[]; currency: CurrencyMode }>, [orderedAssets]);
+    return [asset.id, { data, currency: data.length ? alternate : asset.currency, reference: false }];
+  })) as Record<AssetId, { data: LineData<UTCTimestamp>[]; currency: CurrencyMode; reference: boolean }>, [orderedAssets, references]);
   const displayedCurrencies = DEFAULT_ASSET_ORDER.map(id => orderedAssets.find(asset => asset.id === id)?.currency).join(',');
 
   useEffect(() => {
@@ -763,7 +845,8 @@ export function DashboardView() {
       setRights({ revision: detail.revision, pending: rightsArePending() });
       setExpandedSources({}); setSourceDetails({}); setSourceErrors({}); setSourceLoading({});
       setFullscreenAsset(null);
-      const obsolete = (query: { queryKey: readonly unknown[] }) => query.queryKey.includes('history') || query.queryKey[0] === 'insights';
+      const obsolete = (query: { queryKey: readonly unknown[] }) => query.queryKey.includes('history')
+        || query.queryKey[1] === 'references' || query.queryKey[0] === 'insights';
       void queryClient.cancelQueries({ predicate: obsolete }, { revert: false });
       queryClient.removeQueries({ predicate: obsolete });
       queryClient.setQueryData<PricesResponse>(queryKeys.prices, current => {
@@ -932,7 +1015,9 @@ export function DashboardView() {
 
         const historyQuery = historyQueries[DEFAULT_ASSET_ORDER.indexOf(asset.id)];
         const historyError = historyQuery?.error instanceof Error ? historyQuery.error : null;
-        const { data: chartData, currency: chartCurrency } = chartByAsset[asset.id];
+        const { data: chartData, currency: chartCurrency, reference: referenceChart } = chartByAsset[asset.id];
+        const reference = references.get(asset.id);
+        const referenceQuote = reference && currentReference(reference.item, reference.checkedAt, referenceNow);
         const activeCurrencyLabel = currencyLabel(asset.currency);
         const chartColor = isDark ? CHART_COLORS[asset.id].dark : CHART_COLORS[asset.id].light;
         const showChartUnavailable = !historyQuery?.isPending && chartData.length === 0;
@@ -1038,7 +1123,7 @@ export function DashboardView() {
                         }`}
                         title={`USD: ${asset.sourceUsd}`}
                       >
-                        USD {statusLabel(asset.usdStatus)}
+                        {referenceQuote ? (language === 'fa' ? 'بازار مستقیم دلار' : 'Direct USD market') : 'USD'} {statusLabel(asset.usdStatus)}
                       </span>
                       <span
                         className={`rounded-full px-2 py-0.5 font-semibold ${
@@ -1075,6 +1160,7 @@ export function DashboardView() {
                 </div>
               </CardHeader>
               <CardContent>
+                {referenceQuote ? <ReferenceQuote quote={referenceQuote} language={language} /> : <>
                 <div className="mb-6 flex items-baseline gap-2">
                   <div className={`text-4xl font-bold tracking-tight ${isDark ? 'text-white' : 'text-[#3B2E13]'}`} dir="ltr">
                     {formatPrice(fallbackValue, asset.currency, language)}
@@ -1196,6 +1282,7 @@ export function DashboardView() {
                     </motion.div>
                   )}
                 </AnimatePresence>
+                </>}
 
                 <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
                   <div className={`flex rounded-xl p-1 ${isDark ? 'bg-black/40' : 'bg-[#F6EBD0]'}`} dir="ltr">
@@ -1220,12 +1307,15 @@ export function DashboardView() {
                   </div>
                 </div>
 
-                {chartData.length > 0 && chartCurrency !== asset.currency && (
+                {referenceChart ? <p data-usd-reference-chart className="mb-2 text-xs font-semibold text-muted-foreground">
+                  {language === 'fa' ? 'نمودار دلاری مرجع ایران · دادهٔ روزانه' : 'Iranian USD reference chart · daily observations'}
+                </p> : chartData.length > 0 && chartCurrency !== (referenceQuote ? 'usd' : asset.currency) && (
                   <p className="mb-2 text-xs text-muted-foreground">
                     {language === 'fa' ? 'واحد نمودار' : 'Chart currency'} · {currencyLabel(chartCurrency)}
                   </p>
                 )}
-                <SourceCredits items={safeAttributions(chartCurrency === 'usd' ? historyQuery?.data?.usd_attributions : historyQuery?.data?.toman_attributions)} language={language} kind="history" />
+                <SourceCredits items={safeAttributions(referenceChart ? reference?.item.history.map(point => point.attribution)
+                  : chartCurrency === 'usd' ? historyQuery?.data?.usd_attributions : historyQuery?.data?.toman_attributions)} language={language} kind="history" />
                 {showChartUnavailable ? (
                   <ChartUnavailableState
                     isDark={isDark}
@@ -1248,15 +1338,16 @@ export function DashboardView() {
                       >
                         <Maximize2 size={16} />
                       </button>}
-                      {historyQuery?.isPending ? (
+                      {historyQuery?.isPending && !chartData.length ? (
                         <div className={`h-[320px] min-h-[320px] w-full animate-pulse rounded-[1.5rem] sm:h-[400px] sm:min-h-[400px] ${isDark ? 'bg-white/5' : 'bg-black/5'}`} />
                       ) : (
                         <FinancialChart
-                          key={`${asset.id}:${chartCurrency}:${assetTimeframe}`}
+                          key={`${asset.id}:${chartCurrency}:${assetTimeframe}:${referenceChart}`}
                           data={chartData}
                           color={chartColor}
                           isDark={isDark}
                           currencyMode={chartCurrency}
+                          reference={referenceChart}
                           language={language}
                           className={`h-[320px] min-h-[320px] rounded-[1.5rem] border p-2 backdrop-blur-md transition-colors sm:h-[400px] sm:min-h-[400px] ${
                         isDark 
@@ -1473,22 +1564,29 @@ export function DashboardView() {
           
           const historyQuery = historyQueries[DEFAULT_ASSET_ORDER.indexOf(asset.id)];
           const historyError = historyQuery?.error instanceof Error ? historyQuery.error : null;
-          const { data: chartData, currency: chartCurrency } = chartByAsset[asset.id];
+          const { data: chartData, currency: chartCurrency, reference: referenceChart } = chartByAsset[asset.id];
+          const reference = references.get(asset.id);
+          const referenceQuote = reference && currentReference(reference.item, reference.checkedAt, referenceNow);
           const price = asset.currency === 'usd' ? asset.priceUsd : asset.priceToman;
           
           const chartColor = CHART_COLORS[asset.id][isDark ? 'dark' : 'light'];
           
           return (
             <div className="space-y-4">
+              {referenceQuote ? <ReferenceQuote quote={referenceQuote} language={language} /> : <>
               <div className={`text-center text-4xl font-bold ${isDark ? 'text-[#D4AF37]' : 'text-[#8A6B20]'}`}>
                 {formatPrice(price, asset.currency, language)} {currencyLabel(asset.currency)}
               </div>
               {typeof price === 'number' && <SourceCredits items={asset.currency === 'usd' ? asset.usdAttributions : asset.tomanAttributions} language={language} />}
-              {chartData.length > 0 && chartCurrency !== asset.currency && (
+              </>}
+              {referenceChart ? <p data-usd-reference-chart className="text-xs font-semibold text-muted-foreground">
+                {language === 'fa' ? 'نمودار دلاری مرجع ایران · دادهٔ روزانه' : 'Iranian USD reference chart · daily observations'}
+              </p> : chartData.length > 0 && chartCurrency !== (referenceQuote ? 'usd' : asset.currency) && (
                 <p className="text-xs text-muted-foreground">{language === 'fa' ? 'واحد نمودار' : 'Chart currency'} · {currencyLabel(chartCurrency)}</p>
               )}
-              <SourceCredits items={safeAttributions(chartCurrency === 'usd' ? historyQuery?.data?.usd_attributions : historyQuery?.data?.toman_attributions)} language={language} kind="history" />
-              {historyQuery?.isPending ? (
+              <SourceCredits items={safeAttributions(referenceChart ? reference?.item.history.map(point => point.attribution)
+                : chartCurrency === 'usd' ? historyQuery?.data?.usd_attributions : historyQuery?.data?.toman_attributions)} language={language} kind="history" />
+              {historyQuery?.isPending && !chartData.length ? (
                 <div className={`h-[60vh] animate-pulse rounded-2xl ${isDark ? 'bg-white/5' : 'bg-black/5'}`} />
               ) : chartData.length === 0 ? (
                 <ChartUnavailableState
@@ -1505,6 +1603,7 @@ export function DashboardView() {
                   color={chartColor}
                   isDark={isDark}
                   currencyMode={chartCurrency}
+                  reference={referenceChart}
                   language={language}
                   className={`h-[60vh] rounded-2xl border p-4 ${isDark ? 'border-white/5 bg-[#111111]/40' : 'border-black/5 bg-white/40'}`}
                 />

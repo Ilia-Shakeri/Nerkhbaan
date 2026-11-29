@@ -16,6 +16,8 @@ from ..models import AssistantChatMessage, AssistantChatSession, SecurityEvent, 
 from ..pricing import rights
 from ..pricing.compatibility import legacy_pricing_adapter
 from ..pricing.instruments import LEGACY_ASSET_MAPPING
+from ..pricing.reference_rates import USD_REFERENCE_BY_ASSET
+from ..pricing.reference_service import iranian_reference_service
 from ..security import rate_limit_hit
 from ..services.insights import (
     InsightQuotaExceeded,
@@ -50,12 +52,15 @@ def _enforce_rate_limit(user_id: int) -> None:
 class AnalyzeRequest(BaseModel):
     asset: str = Field(min_length=1, max_length=20)
     language: Literal["fa", "en"] = "fa"
+    prefer_usd: bool = False
 
 
 class AnalyzeResponse(BaseModel):
     asset: str
     analysis: str
     mode: Literal["local", "provider"] = "provider"
+    price_basis: Literal["iran_usd_reference"] | None = None
+    attributions: list[dict[str, str]] | None = None
 
 
 class ChatMessage(BaseModel):
@@ -169,7 +174,39 @@ def _local_analysis(snapshot: dict, history: dict, language: str) -> str:
     return "\n".join(lines)
 
 
-@router.post("/analyze", response_model=AnalyzeResponse)
+async def _analyze_usd_reference(payload: AnalyzeRequest, revision: str) -> AnalyzeResponse:
+    try:
+        async with asyncio.timeout(8):
+            result = await iranian_reference_service.get("30d")
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Reference rates are unavailable") from exc
+    if rights.revision() != revision or result["rights_revision"] != revision:
+        raise HTTPException(status_code=409, detail="Source permissions changed. Please try again.")
+    item = next(row for row in result["references"] if row["instrument_id"] == USD_REFERENCE_BY_ASSET[payload.asset])
+    current = item["current"]
+    history = [row for row in item["history"] if _positive_price(row["price"])]
+    fa = payload.language == "fa"
+    lines = ["مرجع محاسباتی ایران · نسبت قیمت تومانی دارایی به نرخ دلار/تومان"
+             if fa else "Iranian calculated reference · asset in toman divided by USD in toman"]
+    if current["status"] != "unavailable_reference" and _positive_price(current["price"]):
+        delayed = current["status"] == "delayed_reference"
+        label = ("مرجع با تأخیر" if delayed else "مرجع تازه") if fa else ("Delayed reference" if delayed else "Fresh reference")
+        clock = "تهران" if fa else "Tehran"
+        lines.append(f"{label} · {current['price']:,.10g} USD · {current['source_date']} {current['source_time']} ({clock})")
+    elif history:
+        label = "آخرین مقدار آرشیو مرجع" if fa else "Last archived reference value"
+        lines.append(f"{label} · {history[-1]['price']:,.10g} USD · {history[-1]['source_date']}")
+    else:
+        raise HTTPException(status_code=409, detail="Verified market data is not available for analysis")
+    if len(history) >= 2:
+        change = (history[-1]["price"] / history[0]["price"] - 1) * 100
+        label = "تغییر مرجع از نخستین تا آخرین روز موجود در بازهٔ ۳۰ روز" if fa else "Reference change across the available days in the 30-day window"
+        lines.append(f"{label} · {change:+.2f}%")
+    return AnalyzeResponse(asset=payload.asset, analysis="\n".join(lines), mode="local",
+                           price_basis="iran_usd_reference", attributions=result["attributions"])
+
+
+@router.post("/analyze", response_model=AnalyzeResponse, response_model_exclude_none=True)
 async def analyze_chart(
     payload: AnalyzeRequest,
     current_user: User = Depends(get_current_user),
@@ -198,6 +235,11 @@ async def analyze_chart(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="No data for this asset"
         )
+
+    if payload.prefer_usd and payload.asset in USD_REFERENCE_BY_ASSET and not _operational_price(snapshot, "usd"):
+        if rights.enforced() and (revision != rights.revision() or prices.get("rights_revision") != revision):
+            raise HTTPException(status_code=409, detail="Source permissions changed. Please try again.")
+        return await _analyze_usd_reference(payload, revision)
 
     try:
         async with asyncio.timeout(5):
