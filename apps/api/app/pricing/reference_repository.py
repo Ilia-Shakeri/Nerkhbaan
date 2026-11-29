@@ -146,20 +146,21 @@ class ReferenceRateRepository:
             db.commit()
         return written
 
-    async def load(self, range_start: datetime, range_end: datetime) -> dict:
-        return await asyncio.to_thread(self._load, range_start, range_end)
+    async def load(self, range_start: datetime, range_end: datetime, *, include_history: bool = True) -> dict:
+        return await asyncio.to_thread(self._load, range_start, range_end, include_history=include_history)
 
-    def _load(self, range_start, range_end) -> dict:
+    def _load(self, range_start, range_end, *, include_history: bool = True) -> dict:
         start, end = _clock(range_start), _clock(range_end)
         if start >= end or end - start > timedelta(days=366):
             raise ValueError('Reference history range must be bounded')
         revision = rights.revision()
         output = {'snapshots': [], 'histories': {reference_id: [] for reference_id in sorted(REFERENCE_IDS)}}
+        selection = ReferenceRateRecord.record_kind == 'snapshot'
+        if include_history:
+            selection |= (ReferenceRateRecord.recorded_at >= start) & (ReferenceRateRecord.recorded_at < end)
         with self.sessions() as db:
-            records = db.scalars(select(ReferenceRateRecord).where(
-                (ReferenceRateRecord.record_kind == 'snapshot') |
-                ((ReferenceRateRecord.recorded_at >= start) & (ReferenceRateRecord.recorded_at < end))
-            ).order_by(ReferenceRateRecord.recorded_at, ReferenceRateRecord.reference_id).limit(12004)).all()
+            records = db.scalars(select(ReferenceRateRecord).where(selection).order_by(
+                ReferenceRateRecord.recorded_at, ReferenceRateRecord.reference_id).limit(12004)).all()
             for row in records:
                 if not reference_allowed(row.reference_id, row.record_kind):
                     continue

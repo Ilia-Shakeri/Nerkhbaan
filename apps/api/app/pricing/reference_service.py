@@ -193,7 +193,7 @@ class IranianReferenceService:
         kinds = (("snapshot",) if snapshots else ()) + (("history",) if history else ())
         if not any(reference_allowed(item["instrument_id"], kind) for item in definitions for kind in kinds):
             return {}, {}
-        stored = await self._repository().load(range_start=range_start, range_end=range_end)
+        stored = await self._repository().load(range_start=range_start, range_end=range_end, include_history=history)
         self._require_revision(revision)
         current, histories = {}, {}
         if snapshots:
@@ -282,7 +282,8 @@ class IranianReferenceService:
                 "timeframe": timeframe, "attributions": attributions,
                 "references": references, "errors": errors}
 
-    async def get(self, timeframe: str = "30d", *, client: httpx.AsyncClient | None = None,
+    async def get(self, timeframe: str = "30d", *, include_history: bool = True,
+                  client: httpx.AsyncClient | None = None,
                   now: datetime | None = None) -> dict:
         if timeframe not in TIMEFRAMES:
             raise ValueError("Unsupported reference timeframe")
@@ -305,7 +306,7 @@ class IranianReferenceService:
                 )
             fetched = await asyncio.gather(*(
                 self._load(request_client, provider, revision, range_start, range_end, fixed_now)
-                for provider in providers
+                for provider in (providers if include_history else providers[:1])
             ), return_exceptions=True)
             self._require_revision(revision)
             checked_at = fixed_now or utc_now()
@@ -353,20 +354,22 @@ class IranianReferenceService:
                             item["persistence_status"] = "unpersisted" if item.get("price") is not None else "unavailable"
                 self._require_revision(revision)
             self._require_revision(revision)
-            try:
-                stored_current, stored_history = await self._recover(
-                    definitions, range_start, range_end, checked_at, revision,
-                    snapshots=fallback_current, history=True,
-                )
-                if fallback_current:
-                    current.update(stored_current)
-                histories, restored_dates = self._merge_history(stored_history, histories)
-                fallback_history = fallback_history or bool(restored_dates)
-            except ReferenceRightsUnavailable:
-                raise
-            except Exception:
-                errors.append({"stage": "storage", "code": "reference_storage_unavailable"})
-                fallback_history = True
+            if fallback_current or include_history:
+                try:
+                    stored_current, stored_history = await self._recover(
+                        definitions, range_start, range_end, checked_at, revision,
+                        snapshots=fallback_current, history=include_history,
+                    )
+                    if fallback_current:
+                        current.update(stored_current)
+                    if include_history:
+                        histories, restored_dates = self._merge_history(stored_history, histories)
+                        fallback_history = fallback_history or bool(restored_dates)
+                except ReferenceRightsUnavailable:
+                    raise
+                except Exception:
+                    errors.append({"stage": "storage", "code": "reference_storage_unavailable"})
+                    fallback_history = True
             self._require_revision(revision)
             current, histories = self._prune(current, histories)
             attributions = self._attributions(current, histories)
@@ -382,7 +385,7 @@ class IranianReferenceService:
             revision, checked_at = rights.revision(), fixed_now or utc_now()
             try:
                 current, histories = await self._recover(definitions, range_start, range_end, checked_at,
-                                                         revision, snapshots=True, history=True)
+                                                         revision, snapshots=True, history=include_history)
                 self._require_revision(revision)
                 current, histories = self._prune(current, histories)
                 attributions = self._attributions(current, histories)

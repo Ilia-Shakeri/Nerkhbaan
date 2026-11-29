@@ -56,12 +56,13 @@ async def get_prices_health() -> PricesHealthResponse:
 async def get_reference_rates(
     response: Response,
     timeframe: Annotated[str, Query(pattern="^(1h|24h|7d|30d|1y)$")] = "30d",
+    include_history: Annotated[bool, Query(description="Set false to request current rates without loading the archive.")] = True,
 ) -> ReferenceRatesResponse:
     from ..pricing.reference_service import iranian_reference_service
 
     response.headers["Cache-Control"] = "no-store"
     try:
-        payload = await iranian_reference_service.get(timeframe)
+        payload = await iranian_reference_service.get(timeframe, include_history=include_history)
         return ReferenceRatesResponse.model_validate(payload)
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Reference rates are unavailable") from exc

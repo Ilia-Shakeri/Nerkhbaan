@@ -507,6 +507,18 @@
               "default": "30d",
               "title": "Timeframe"
             }
+          },
+          {
+            "name": "include_history",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Set false to request current rates without loading the archive.",
+              "default": true,
+              "title": "Include History"
+            },
+            "description": "Set false to request current rates without loading the archive."
           }
         ],
         "responses": {

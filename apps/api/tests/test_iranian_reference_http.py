@@ -44,7 +44,7 @@ class IranianReferenceHttpTests(unittest.TestCase):
             result = self.client.get("/api/prices/references?timeframe=30d")
         self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(result.headers["cache-control"], "no-store")
-        fetch.assert_awaited_once_with("30d")
+        fetch.assert_awaited_once_with("30d", include_history=True)
         gold, btc, usdt = result.json()["references"]
         self.assertIsNone(gold["purity"])
         self.assertFalse(gold["physical_purity_confirmed"])
@@ -62,6 +62,17 @@ class IranianReferenceHttpTests(unittest.TestCase):
             self.assertTrue(point["inputs"])
         self.assertNotIn('"BTC_USD"', result.text)
         self.assertNotIn('"GOLD_24K_TOMAN_GRAM"', result.text)
+
+    def test_current_only_http_uses_the_same_rate_contract(self):
+        payload = response_payload()
+        for item in payload["references"]:
+            item.update(history=[], history_status="partial")
+        with patch.object(iranian_reference_service, "get", AsyncMock(return_value=payload)) as fetch:
+            result = self.client.get("/api/prices/references?include_history=false")
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.headers["cache-control"], "no-store")
+        fetch.assert_awaited_once_with("30d", include_history=False)
+        self.assertTrue(all(not item["history"] for item in result.json()["references"]))
 
     def test_invalid_timeframe_does_not_fetch_and_source_failure_is_private(self):
         with patch.object(iranian_reference_service, "get", AsyncMock(side_effect=RuntimeError("private-details"))) as fetch:

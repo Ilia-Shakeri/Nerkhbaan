@@ -774,6 +774,7 @@ export const queryKeys = {
   prices: ['prices'] as const,
   priceHistory: (asset: string, timeframe: PriceTimeframe, revision = currentRightsRevision()) => ['prices', asset, 'history', timeframe, revision] as const,
   referenceRates: (timeframe: ReferenceTimeframe, revision = currentRightsRevision()) => ['prices', 'references', timeframe, revision] as const,
+  currentReferenceRates: (revision = currentRightsRevision()) => ['prices', 'references', 'current', revision] as const,
   alerts: ['alerts'] as const,
   profile: ['profile'] as const,
   analysis: (asset: string, language: 'fa' | 'en') => ['insights', 'analysis', asset, language] as const,
@@ -789,12 +790,13 @@ export const getPrices = async (signal?: AbortSignal): Promise<PricesResponse> =
 };
 
 export const getReferenceRates = async (
-  timeframe: ReferenceTimeframe = '30d', signal?: AbortSignal,
+  timeframe: ReferenceTimeframe = '30d', signal?: AbortSignal, includeHistory = true,
 ): Promise<ReferenceRatesResponse> => {
   const epoch = currentRightsEpoch();
   const generation = logoutGeneration();
   if (logoutIsPending()) throw new Error('Sign-out is in progress');
-  const { data } = await apiInstance.get<ReferenceRatesResponse>('prices/references', { params: { timeframe }, signal });
+  const params = includeHistory ? { timeframe } : { timeframe, include_history: false };
+  const { data } = await apiInstance.get<ReferenceRatesResponse>('prices/references', { params, signal });
   if (signal?.aborted || logoutIsPending() || generation !== logoutGeneration()) throw new Error('Reference request is no longer current');
   if (!data || !Array.isArray(data.references) || data.references.length !== 3
       || typeof data.rights_revision !== 'string' || !data.rights_revision.trim()

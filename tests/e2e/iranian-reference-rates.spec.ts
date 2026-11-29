@@ -39,7 +39,7 @@ function response(revision: string, timeframe = '30d', available = true, ageSeco
 }
 
 async function fixture(page: Page, language: 'fa' | 'en' = 'en') {
-  const state = { revision: 'reference-first', available: true, ageSeconds: 2225, requests: [] as string[],
+  const state = { revision: 'reference-first', available: true, ageSeconds: 2225, requests: [] as string[], currentRequests: 0,
     gate: undefined as Promise<void> | undefined, gateRange: '1y', lateDone: false, direct: false,
     analyses: [] as Array<{ asset: string; prefer_usd?: boolean }> };
   await page.addInitScript(({ language }) => {
@@ -64,8 +64,13 @@ async function fixture(page: Page, language: 'fa' | 'en' = 'en') {
     }
     if (url.pathname === '/api/prices/references') {
       const timeframe = url.searchParams.get('timeframe') ?? '30d';
-      state.requests.push(timeframe);
+      const currentOnly = url.searchParams.get('include_history') === 'false';
       const body = response(state.revision, timeframe, state.available, state.ageSeconds);
+      if (currentOnly) {
+        state.currentRequests++;
+        return route.fulfill({ json: { ...body, references: body.references.map(item => ({ ...item, history: [] })) } });
+      }
+      state.requests.push(timeframe);
       const gate = timeframe === state.gateRange ? state.gate : undefined;
       await gate;
       await route.fulfill({ json: body }).catch(() => {});
@@ -90,6 +95,7 @@ test('USD dashboard and analysis label the reference for both crypto assets', as
     await expect(card.locator('[data-chart-interactive] tbody')).toContainText(price);
   }
   expect(state.requests).toEqual(['7d']);
+  expect(state.currentRequests).toBeGreaterThan(0);
   const tether = page.locator('[data-market-card="usdt"]');
   await tether.getByRole('button', { name: 'Show Tether chart in full screen' }).click();
   await expect(page.getByRole('dialog').locator('[data-usd-reference-chart]')).toBeVisible();
@@ -116,6 +122,26 @@ test('direct USD suppresses the dashboard fallback', async ({ page }) => {
   await expect(page.locator('[data-market-card="btc"]')).toContainText('79,500');
   await expect(page.locator('[data-usd-reference-quote]')).toHaveCount(0);
   expect(state.requests).toEqual([]);
+  expect(state.currentRequests).toBe(0);
+});
+
+test('dashboard current rates update while the daily archive is still pending', async ({ page }) => {
+  await page.clock.install();
+  const state = await fixture(page);
+  let releaseArchive!: () => void;
+  state.gateRange = '7d';
+  state.gate = new Promise(resolve => { releaseArchive = resolve; });
+  try {
+    await page.goto('/');
+    await expect(page.locator('[data-usd-reference-quote]')).toHaveCount(2);
+    await expect(page.locator('[data-usd-reference-chart]')).toHaveCount(0);
+    await page.clock.fastForward(18_000);
+    await expect.poll(() => state.currentRequests).toBeGreaterThanOrEqual(2);
+    expect(state.requests).toEqual(['7d']);
+  } finally {
+    releaseArchive();
+  }
+  await expect(page.locator('[data-usd-reference-chart]')).toHaveCount(2);
 });
 
 test('expired USD reference keeps the available daily chart and hides the current quote', async ({ page }) => {

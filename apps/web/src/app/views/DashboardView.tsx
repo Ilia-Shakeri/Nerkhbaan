@@ -649,13 +649,21 @@ export function DashboardView() {
 
   const referenceAssets = currencyMode === 'usd' && !rightsPending && rightsRevision && pricesQuery.data
     ? REFERENCE_ASSETS.filter(id => !hasCurrentUsd(pricesQuery.data?.assets.find(asset => asset.asset === id))) : [];
+  const currentReferencesQuery = useQuery({
+    queryKey: queryKeys.currentReferenceRates(rightsRevision),
+    queryFn: ({ signal }) => getReferenceRates('30d', signal, false),
+    enabled: referenceAssets.length > 0,
+    staleTime: 15_000,
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
+  });
   const referencePeriods = [...new Set(referenceAssets.map(id => timeframeByAsset[id]))];
   const referenceQueries = useQueries({
     queries: referencePeriods.map(timeframe => ({
       queryKey: queryKeys.referenceRates(timeframe, rightsRevision),
       queryFn: ({ signal }: { signal: AbortSignal }) => getReferenceRates(timeframe, signal),
-      staleTime: 60_000,
-      refetchInterval: 60_000,
+      staleTime: 5 * 60_000,
+      refetchInterval: 5 * 60_000,
       refetchIntervalInBackground: false,
     })),
   });
@@ -674,8 +682,15 @@ export function DashboardView() {
     const data = index === 0 ? btcReference : usdtReference;
     const item = data?.references.find(row => row.instrument_id === USD_REFERENCE_ASSETS[id]);
     return item && data?.rights_revision === rightsRevision && data.timeframe === timeframeByAsset[id]
-      ? [[id as AssetId, { item, checkedAt: data.checked_at }] as const] : [];
+      ? [[id as AssetId, item] as const] : [];
   })), [btcReference, usdtReference, timeframeByAsset, rightsRevision]);
+  const getReferenceQuote = (asset: AssetId) => {
+    const fallbackAsset = referenceAssets.find(id => id === asset);
+    const data = currentReferencesQuery.data;
+    if (!fallbackAsset || !data || data.rights_revision !== rightsRevision) return null;
+    const item = data.references.find(row => row.instrument_id === USD_REFERENCE_ASSETS[fallbackAsset]);
+    return item ? currentReference(item, data.checked_at, referenceNow) : null;
+  };
 
   useEffect(() => {
     const mergeMessage = (message: unknown): void => {
@@ -824,7 +839,7 @@ export function DashboardView() {
   }, [assetOrder, historyByAsset, pricesData, currencyMode]);
 
   const chartByAsset = useMemo(() => Object.fromEntries(orderedAssets.map(asset => {
-    const ref = references.get(asset.id)?.item;
+    const ref = references.get(asset.id);
     const referenceData = ref ? toChartData(ref.history.map(point => ({
       timestamp: point.timestamp, value_usd: point.price, value_toman: null, time_info_usd: point,
     })), 'usd') : [];
@@ -1017,7 +1032,7 @@ export function DashboardView() {
         const historyError = historyQuery?.error instanceof Error ? historyQuery.error : null;
         const { data: chartData, currency: chartCurrency, reference: referenceChart } = chartByAsset[asset.id];
         const reference = references.get(asset.id);
-        const referenceQuote = reference && currentReference(reference.item, reference.checkedAt, referenceNow);
+        const referenceQuote = getReferenceQuote(asset.id);
         const activeCurrencyLabel = currencyLabel(asset.currency);
         const chartColor = isDark ? CHART_COLORS[asset.id].dark : CHART_COLORS[asset.id].light;
         const showChartUnavailable = !historyQuery?.isPending && chartData.length === 0;
@@ -1314,7 +1329,7 @@ export function DashboardView() {
                     {language === 'fa' ? 'واحد نمودار' : 'Chart currency'} · {currencyLabel(chartCurrency)}
                   </p>
                 )}
-                <SourceCredits items={safeAttributions(referenceChart ? reference?.item.history.map(point => point.attribution)
+                <SourceCredits items={safeAttributions(referenceChart ? reference?.history.map(point => point.attribution)
                   : chartCurrency === 'usd' ? historyQuery?.data?.usd_attributions : historyQuery?.data?.toman_attributions)} language={language} kind="history" />
                 {showChartUnavailable ? (
                   <ChartUnavailableState
@@ -1566,7 +1581,7 @@ export function DashboardView() {
           const historyError = historyQuery?.error instanceof Error ? historyQuery.error : null;
           const { data: chartData, currency: chartCurrency, reference: referenceChart } = chartByAsset[asset.id];
           const reference = references.get(asset.id);
-          const referenceQuote = reference && currentReference(reference.item, reference.checkedAt, referenceNow);
+          const referenceQuote = getReferenceQuote(asset.id);
           const price = asset.currency === 'usd' ? asset.priceUsd : asset.priceToman;
           
           const chartColor = CHART_COLORS[asset.id][isDark ? 'dark' : 'light'];
@@ -1584,7 +1599,7 @@ export function DashboardView() {
               </p> : chartData.length > 0 && chartCurrency !== (referenceQuote ? 'usd' : asset.currency) && (
                 <p className="text-xs text-muted-foreground">{language === 'fa' ? 'واحد نمودار' : 'Chart currency'} · {currencyLabel(chartCurrency)}</p>
               )}
-              <SourceCredits items={safeAttributions(referenceChart ? reference?.item.history.map(point => point.attribution)
+              <SourceCredits items={safeAttributions(referenceChart ? reference?.history.map(point => point.attribution)
                 : chartCurrency === 'usd' ? historyQuery?.data?.usd_attributions : historyQuery?.data?.toman_attributions)} language={language} kind="history" />
               {historyQuery?.isPending && !chartData.length ? (
                 <div className={`h-[60vh] animate-pulse rounded-2xl ${isDark ? 'bg-white/5' : 'bg-black/5'}`} />

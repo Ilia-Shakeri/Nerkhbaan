@@ -106,6 +106,31 @@ class IranianReferenceServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(self.requests), {LIVE, DAILY})
         self.assertEqual(self.budgets.consume.await_count, 2)
 
+    async def test_current_only_reuses_shared_budget_without_archive_work(self):
+        for elapsed in (0, 15, 30, 45):
+            self.now = NOW + timedelta(seconds=elapsed)
+            data = self.by_id(await self.get(include_history=False))
+            self.assertEqual(data[REFERENCE_IDS[1]]["current"]["price"], 81500)
+            self.assertEqual(data[REFERENCE_IDS[2]]["current"]["price"], 1.01)
+            self.assertEqual(data[REFERENCE_IDS[1]]["current"]["age_seconds"], elapsed)
+            self.assertTrue(all(not item["history"] for item in data.values()))
+        self.assertEqual(self.requests, [LIVE])
+        self.budgets.consume.assert_awaited_once()
+        self.repository.save_history.assert_not_awaited()
+        self.repository.load.assert_not_awaited()
+
+    async def test_current_only_recovers_saved_rates_with_original_source_time(self):
+        self.now = NOW + timedelta(seconds=90)
+        data = self.by_id(await self.get(lambda _request: httpx.Response(503), include_history=False))
+        self.assertEqual(self.requests, [LIVE])
+        for instrument_id in REFERENCE_IDS[1:]:
+            current = data[instrument_id]["current"]
+            self.assertEqual(current["status"], "delayed_reference")
+            self.assertEqual(current["age_seconds"], 90)
+            self.assertTrue(current["storage_fallback"])
+        self.assertFalse(self.repository.load.await_args.kwargs["include_history"])
+        self.assertTrue(all(not item["history"] for item in data.values()))
+
     async def test_twelve_consumers_share_parent_file_cache_and_actual_network_budget(self):
         async def delayed(request):
             await asyncio.sleep(0.02)
