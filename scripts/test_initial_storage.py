@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
 
@@ -43,6 +44,29 @@ class InitialStorageTests(unittest.TestCase):
                 storage.validate(Path("/opt/nerkhbaan"), plan, "a" * 32)
             self.assertEqual(command.call_args.args[0][0], "blkid")
             self.assertEqual(command.call_count, 1)
+
+    def test_expanded_backup_keeps_filesystem_identity_and_size_checks(self):
+        root = Path("/opt/nerkhbaan")
+        manifest = self.plan()
+        backup = manifest["filesystems"][1]
+        backup["bytes"] = 1280 * 1024**2
+
+        def size(path):
+            length = 3 * 1024**3 if path.name == "data.ext4" else 1280 * 1024**2
+            return SimpleNamespace(st_size=length)
+
+        with patch.object(storage, "regular"), patch.object(Path, "stat", size), \
+                patch.object(Path, "is_symlink", return_value=False), \
+                patch.object(Path, "is_dir", return_value=True), \
+                patch.object(storage, "command", side_effect=["data-uuid", "backup-uuid"]):
+            self.assertEqual(storage.validate(root, manifest, "a" * 32), manifest["filesystems"])
+        backup["bytes"] = 1024**3
+        with patch.object(storage, "regular"), patch.object(Path, "stat", size), \
+                patch.object(Path, "is_symlink", return_value=False), \
+                patch.object(Path, "is_dir", return_value=True), \
+                patch.object(storage, "command", return_value="data-uuid"):
+            with self.assertRaisesRegex(ValueError, "Storage size changed"):
+                storage.validate(root, manifest, "a" * 32)
 
     def test_restart_helper_contains_no_format_or_delete_operation(self):
         source = Path(storage.__file__).read_text()

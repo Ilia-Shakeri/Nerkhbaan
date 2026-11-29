@@ -33,7 +33,8 @@ def validate(root: Path, manifest: dict, owner: str) -> list[dict]:
         if image != root / "storage" / (row["name"] + ".ext4") or mount != root / "storage" / row["name"]:
             raise ValueError("Storage path changed")
         regular(image)
-        if image.stat().st_size != row["bytes"] or row["bytes"] != {"data": 3 * 1024**3, "backup": 1024**3}[row["name"]]:
+        allowed_sizes = {"data": {3072 * 1024**2}, "backup": {1024 * 1024**2, 1280 * 1024**2}}
+        if image.stat().st_size != row["bytes"] or row["bytes"] not in allowed_sizes[row["name"]]:
             raise ValueError("Storage size changed")
         if mount.is_symlink() or not mount.is_dir():
             raise ValueError("Storage mount path changed")
